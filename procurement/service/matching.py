@@ -7,9 +7,11 @@ from procurement.domain.types import Line, Offer, Pair, Verdict
 class SizeIndex:
     def __init__(self, lines: tuple[Line, ...], identities: list[dict]):
         self.by_size: dict[tuple, list[Line]] = defaultdict(list)
+        self.by_diameter: dict[int | None, list[Line]] = defaultdict(list)
         self.by_code = {line.code: line for line in lines}
         self.linked: dict[str, list[Line]] = defaultdict(list)
         for line in lines:
+            self.by_diameter[line.spec.diameter].append(line)
             self.by_size[line.spec.diameter, line.spec.length].append(line)
         for entry in identities:
             linked = self.by_code.get(entry["code"])
@@ -19,6 +21,12 @@ class SizeIndex:
     def candidates(self, offer: Offer) -> tuple[Pair, ...]:
         known = self.linked[offer.sku]
         group = self.by_size.get((offer.spec.diameter, offer.spec.length), [])
+        if not group and (offer.spec.length is None or offer.spec.diameter is None):
+            group = (
+                self.by_diameter[offer.spec.diameter][:20]
+                if offer.spec.diameter
+                else list(self.by_code.values())[:20]
+            )
         found = dict.fromkeys(known + group)
         if offer.sku in self.by_code:
             found[self.by_code[offer.sku]] = None

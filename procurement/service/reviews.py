@@ -1,0 +1,112 @@
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Protocol
+
+from procurement.domain.rules import judge
+from procurement.domain.types import Actor, Failure, Line, Offer, Pair, Phase, Role, Verdict
+from procurement.service.ports import PairRanker, RequestRepository, Snapshot
+
+
+@dataclass(frozen=True)
+class Review:
+    code: str
+    offer: str
+    verdict: Verdict
+    note: str
+
+
+class Reviews(RequestRepository, Protocol):
+    def line_pairs(self, snapshot: Snapshot, codes: list[str]) -> list[Pair]: ...
+    def record_reviews(
+        self, actor: Actor, snapshot: Snapshot, choices: list[tuple[Line, Offer, Review]]
+    ) -> int: ...
+    def prediction(
+        self, actor: Actor, request_id: str, revision: int, code: str, model: str, scores: dict
+    ) -> None: ...
+    def evidence(self, request_id: str, code: str, ids: list[str]) -> dict: ...
+
+
+class ReviewDatabase(Protocol):
+    def transaction(self, org: str) -> AbstractContextManager[Reviews]: ...
+
+
+@dataclass(frozen=True)
+class ReviewService:
+    database: ReviewDatabase
+    ranker: PairRanker
+    relevance: Callable[[Line, Offer], float]
+
+    def match(self, actor: Actor, request_id: str, revision: int, code: str) -> dict:
+        actor.require(Role.EXPERT, Role.BUYER, Role.MANAGER)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            snapshot = store.load_revision(request_id, revision)
+            line = next((line for line in snapshot.revision.lines if line.code == code), None)
+            if not line:
+                raise Failure("Нет такой позиции", 404)
+            pairs = store.line_pairs(snapshot, [code])
+            selected = sorted(pairs, key=lambda p: -self.relevance(line, p.offer))[:100]
+            evidence = store.evidence(request_id, code, [p.offer.id for p in selected])
+        model, scores = self.ranker.score(line, [p.offer for p in selected])
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            store.prediction(actor, request_id, revision, code, model, scores)
+        return {
+            "line": line,
+            "pairs": selected,
+            "count": len(pairs),
+            "evidence": evidence,
+            "mode": "shadow" if scores else model,
+            "model": model,
+        }
+
+    def review(self, actor: Actor, request_id: str, revision: int, choices: list[Review]) -> int:
+        actor.require(Role.EXPERT, privileged=True)
+        if not 1 <= len(choices) <= 100 or len({(c.code, c.offer) for c in choices}) != len(choices):
+            raise Failure("Выберите от одной до ста разных пар")
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            snapshot = store.load_revision(request_id, revision, True)
+            if snapshot.phase not in {Phase.REVIEW, Phase.READY, Phase.PENDING, Phase.APPROVED}:
+                raise Failure("На этом этапе проверка недоступна", 409)
+            lines = {line.code: line for line in snapshot.revision.lines}
+            pairs = {
+                (p.code, p.offer.id): p
+                for p in store.line_pairs(snapshot, [choice.code for choice in choices])
+            }
+            updates = []
+            for choice in choices:
+                pair = pairs.get((choice.code, choice.offer))
+                if not pair:
+                    raise Failure("Нет такой пары в текущем снимке", 404)
+                line = lines[choice.code]
+                if not choice.note.strip() or choice.verdict == Verdict.REVIEW:
+                    raise Failure("Укажите решение и обоснование")
+                checked = judge(line, pair.offer, choice.verdict)
+                if (
+                    choice.verdict in {Verdict.EXACT, Verdict.ANALOG}
+                    and checked.verdict != choice.verdict
+                ):
+                    raise Failure(checked.reason)
+                if len(choices) > 1 and (
+                    choice.verdict != Verdict.EXACT
+                    or pair.verdict != Verdict.EXACT
+                    or not pair.offer.price
+                ):
+                    raise Failure(
+                        "Групповая операция разрешена только для проверенных точных пар с ценой"
+                    )
+                updates.append((line, pair.offer, choice))
+            if (
+                len(choices) > 1
+                and len(
+                    {
+                        (line.spec, offer.supplier, offer.price.currency if offer.price else "")
+                        for line, offer, _ in updates
+                    }
+                )
+                > 1
+            ):
+                raise Failure("Выбранные строки неоднородны")
+            return store.record_reviews(actor, snapshot, updates)

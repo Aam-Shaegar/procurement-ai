@@ -1,0 +1,78 @@
+import asyncio
+import copy
+from dataclasses import replace
+
+import httpx
+import numpy as np
+import pytest
+
+from procurement.adapters.ranking import RemoteRanker, descriptor
+from procurement.domain.rules import judge
+from procurement.domain.types import Verdict
+from procurement.ml.ranker import FEATURE_VERSION, features, load, predict
+from procurement.ml.server import create
+from procurement.ml.train import synthetic, train, validate, wilson
+from procurement.service.matching import SizeIndex
+from tests.test_domain import LINE, A, B, C
+
+
+def test_pr03_pr05():
+    index = SizeIndex((LINE,), [{"sku": A.sku, "code": LINE.code, "spec": LINE.spec}])
+    assert index.candidates(A)[0].verdict == Verdict.EXACT
+    assert index.candidates(B)[0].verdict == Verdict.REVIEW
+    assert index.candidates(replace(C, sku=A.sku))[0].verdict == Verdict.REJECT
+    assert RemoteRanker("", "").score(LINE, [A, B]) == ("rules", {})
+    assert judge(LINE, C, Verdict.EXACT, "v1", 0.999).verdict == Verdict.REJECT
+
+
+def test_no_leakage():
+    rows = synthetic(30)
+    for key in ["supplier", "family", "date", "reference"]:
+        bad = copy.deepcopy(rows)
+        bad[-1][key] = rows[0][key]
+        with pytest.raises(ValueError):
+            validate(bad)
+    assert wilson(0, 0) == 0
+    assert wilson(48, 48) < 0.995
+
+
+def test_model_reproduction(tmp_path, monkeypatch):
+    data = synthetic(60)
+    trained = train(data, tmp_path)
+    assert trained["artifact"] == train(data, tmp_path / "replay")["artifact"]
+    assert trained["auto_enabled"] is False
+    path = tmp_path / "ranker.json"
+    with pytest.raises(ValueError):
+        load(path, "0" * 64)
+    model = load(path, trained["artifact"])
+    monkeypatch.setenv("MODEL_PATH", str(path))
+    monkeypatch.setenv("MODEL_SHA256", trained["artifact"])
+    token = "x" * 32
+    monkeypatch.setenv("ML_TOKEN", token)
+    batch = {
+        "request_id": "r",
+        "schema_version": FEATURE_VERSION,
+        "reference": descriptor(LINE),
+        "offers": [descriptor(A), descriptor(C)],
+    }
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create()), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/ml/v1/score-pairs", json=batch, headers={"Authorization": "wrong"}
+            )
+            assert response.status_code == 403
+            response = await client.post(
+                "/ml/v1/score-pairs", json=batch, headers={"Authorization": "Bearer " + token}
+            )
+            assert response.status_code == 200
+            return response.json()
+
+    response = asyncio.run(run())
+    expected = predict(
+        model, np.array([features(batch["reference"], offer) for offer in batch["offers"]])
+    )
+    assert [row["score"] for row in response["pairs"]] == pytest.approx(expected)
+    assert expected[0] > expected[1]

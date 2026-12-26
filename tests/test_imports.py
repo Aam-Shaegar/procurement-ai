@@ -1,24 +1,14 @@
-import os
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from procurement.adapters.files import S3, SheetReader
 from procurement.domain.imports import ImportCommand, Layout
 from procurement.domain.types import Failure
-from procurement.service.imports import Imports, ImportWorker
+from procurement.service.imports import ImportWorker
 from procurement.service.matching import SizeIndex
 from tests.conftest import setup_tenant
 from tests.test_sheets import TERMS, workbook
-
-
-@pytest.fixture
-def imports(db):
-    bucket = os.getenv("S3_BUCKET", "")
-    if not bucket.endswith("-test"):
-        pytest.skip("Требуется тестовый бакет S3")
-    return Imports(db, S3(os.environ["S3_ENDPOINT"], bucket), SheetReader())
 
 
 def file_command(imports, buyer, data, revision=1, name="a.xlsx", terms=TERMS):

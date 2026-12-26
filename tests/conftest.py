@@ -6,10 +6,12 @@ from uuid import uuid4
 import psycopg
 import pytest
 
+from procurement.adapters.files import S3, SheetReader
 from procurement.domain.types import Actor, Role
 from procurement.repository.base import Database
-from procurement.repository.imports import ImportRepository
 from procurement.repository.migrate import migrate
+from procurement.repository.reviews import ReviewRepository
+from procurement.service.imports import Imports
 from procurement.service.requests import RequestsService
 from tests.test_domain import BUYER, REQUEST
 
@@ -24,7 +26,7 @@ def db():
     migrate(admin, 1)
     migrate(admin)
     assert migrate(admin) == []
-    database = Database(os.environ["TEST_DSN"], ImportRepository)
+    database = Database(os.environ["TEST_DSN"], ReviewRepository)
     database.open()
     yield database
     database.close()
@@ -49,3 +51,11 @@ def setup_tenant(db):
 @pytest.fixture
 def tenant(db):
     return setup_tenant(db)
+
+
+@pytest.fixture
+def imports(db):
+    bucket = os.getenv("S3_BUCKET", "")
+    if not bucket.endswith("-test"):
+        pytest.skip("Требуется тестовый бакет S3")
+    return Imports(db, S3(os.environ["S3_ENDPOINT"], bucket), SheetReader())
