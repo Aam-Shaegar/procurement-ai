@@ -9,7 +9,7 @@ TRANSITIONS = {
     (Phase.PENDING, Phase.APPROVED): (Role.MANAGER,),
     (Phase.PENDING, Phase.REVIEW): (Role.MANAGER,),
     (Phase.APPROVED, Phase.EXPORTING): (Role.ACCOUNTANT,),
-    (Phase.EXPORTING, Phase.SENT): (Role.CONNECTOR,),
+    (Phase.EXPORTING, Phase.SENT): (Role.CONNECTOR, Role.ACCOUNTANT),
     (Phase.SENT, Phase.RECEIVED): (Role.ACCOUNTANT, Role.CONNECTOR),
 }
 

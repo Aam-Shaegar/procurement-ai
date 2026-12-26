@@ -110,6 +110,18 @@ test("PR-07 · два независимых сеанса и новая реви
   await lead.getByLabel("Комментарий к решению").fill("Утверждаю новую версию");
   await lead.getByRole("button", { name: "Утвердить", exact: true }).click();
   await expect(lead.getByText("Корзина утверждена")).toBeVisible();
+  const finance = await browser.newPage();
+  await login(finance, "finance");
+  const download = finance.waitForEvent("download");
+  await finance.getByRole("button", { name: "Скачать XLSX" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
+  await finance.getByRole("button", { name: "Оформить файлами" }).click();
+  await finance.getByRole("button", { name: "Подтвердить передачу" }).click();
+  await finance.getByLabel("Номер черновика у поставщика Б").fill("Ф-17");
+  await finance.getByRole("button", { name: "Подтвердить номер" }).click();
+  await expect(finance.getByText("Черновик подтверждён")).toBeVisible();
+  await capture(finance, "export");
+  await finance.close();
   await buyer
     .getByRole("navigation")
     .getByRole("button", { name: "Заявки", exact: true })

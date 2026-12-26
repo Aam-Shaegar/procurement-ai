@@ -17,14 +17,16 @@ from procurement.adapters.auth import Passwords
 from procurement.adapters.files import S3, SheetReader
 from procurement.adapters.ranking import RemoteRanker, relevance
 from procurement.adapters.solver import IntegerCart
+from procurement.adapters.spreadsheet import WorkbookExport
 from procurement.domain.types import Failure
 from procurement.repository.base import Database
-from procurement.repository.cabinet import CabinetRepository
+from procurement.repository.exchange import ExchangeRepository
 from procurement.service.access import Access
 from procurement.service.approval import ApproveScenario
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
 from procurement.service.carts import CalculateCart
+from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import ReviewService
@@ -41,12 +43,13 @@ def assemble(database, objects, ranker, secret: str) -> Services:
         ReviewService(database, ranker, relevance),
         Calculations(database, CalculateCart(database, IntegerCart())),
         ApproveScenario(database),
+        Exchange(database, WorkbookExport()),
         lambda: datetime.now(zone).date(),
     )
 
 
 def dependencies():
-    return Database(os.environ["DATABASE_URL"], CabinetRepository), S3(
+    return Database(os.environ["DATABASE_URL"], ExchangeRepository), S3(
         os.environ["S3_ENDPOINT"], os.environ["S3_BUCKET"]
     )
 

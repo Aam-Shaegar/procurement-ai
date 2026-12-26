@@ -6,15 +6,16 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyCookie
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, SecretStr
 from pydantic_core import to_jsonable_python
 
 from procurement.domain.imports import ImportCommand, Layout, Terms
-from procurement.domain.types import Actor, Money, Revision, Role, Warehouse
+from procurement.domain.types import Actor, Money, Receipt, Revision, Role, Warehouse
 from procurement.service.access import Access
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
+from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
 from procurement.service.ports import Approve
 from procurement.service.requests import RequestsService
@@ -86,6 +87,24 @@ class Choices(Version):
     choices: list[Review] = Field(min_length=1, max_length=100)
 
 
+class FileReceipt(Input):
+    key: Key
+    number: str = Field(min_length=1, max_length=80)
+
+
+class Export(Version):
+    channel: Literal["onec", "file"] = "onec"
+    scenario: Key
+    key: Key
+
+
+class Acknowledgement(Input):
+    key: Key
+    number: str = Field("", max_length=80)
+    posted: bool = False
+    error: str = Field("", max_length=500)
+
+
 class Submit(Version):
     scenario: Key
     comment: Note
@@ -100,6 +119,7 @@ class Services:
     reviews: ReviewService
     calculations: Calculations
     approval: Approve
+    exchange: Exchange
     today: Callable[[], date]
 
 
@@ -286,5 +306,61 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.post("/approvals")
     def approve(data: ApprovalInput, actor: Signed):
         return response({"phase": services.approval.execute(actor, data.command(), services.today())})
+
+    @api.post("/exports")
+    def export(data: Export, actor: Signed):
+        return response(
+            services.exchange.export(
+                actor,
+                data.request_id,
+                data.revision,
+                data.scenario,
+                data.key,
+                services.today(),
+                data.channel,
+            )
+        )
+
+    @api.get("/exports")
+    def status(request_id: Key, actor: Signed):
+        return response(services.exchange.status(actor, request_id))
+
+    @api.post("/file-receipts")
+    def record(data: FileReceipt, actor: Signed):
+        return response(services.exchange.confirm_file(actor, Receipt(data.key, data.number)))
+
+    @api.get("/orders.xlsx")
+    def download(
+        request_id: Key, revision: int, scenario: Key, actor: Signed, supplier: Short | None = None
+    ):
+        payload = services.exchange.download(
+            actor, request_id, revision, scenario, services.today(), supplier or ""
+        )
+        return Response(
+            payload,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=order.xlsx"},
+        )
+
+    @api.post("/settings/connectors/{login}")
+    def issue(login: Key, actor: Signed):
+        return response({"token": services.exchange.token(actor, login)}, 201)
+
+    bearer = HTTPBearer()
+
+    def connector(credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]) -> Actor:
+        return services.exchange.authenticate(credentials.credentials)
+
+    Bridge = Annotated[Actor, Depends(connector)]
+
+    @api.get("/connector/drafts")
+    def pending(actor: Bridge):
+        return response(services.exchange.pending(actor))
+
+    @api.post("/connector/receipts")
+    def confirm(data: Acknowledgement, actor: Bridge):
+        return response(
+            services.exchange.confirm(actor, Receipt(data.key, data.number, data.posted), data.error)
+        )
 
     return api

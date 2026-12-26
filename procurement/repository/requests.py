@@ -74,7 +74,7 @@ class Requests(Base):
 
     def head(self, request_id: str, revision: int | None = None, lock: bool = False):
         query = sql.SQL(
-            "SELECT q.*,v.catalog,v.due,v.suppliers,v.budget,v.batches,o.separate FROM requests q JOIN revisions v ON (q.org,q.id,q.number)=(v.org,v.request_id,v.number) JOIN organizations o ON q.org=o.org WHERE q.id=%s"
+            "SELECT q.*,v.catalog,v.due,v.suppliers,v.budget,v.batches,o.separate,(SELECT actor FROM decisions d WHERE d.request_id=q.id AND d.revision=q.number AND d.scenario=q.selected AND d.phase='pending' ORDER BY created DESC LIMIT 1) submitter FROM requests q JOIN revisions v ON (q.org,q.id,q.number)=(v.org,v.request_id,v.number) JOIN organizations o ON q.org=o.org WHERE q.id=%s"
         )
         if lock:
             self.one("SELECT id FROM requests WHERE id=%s FOR UPDATE", (request_id,))
@@ -114,6 +114,7 @@ class Requests(Base):
             row["batches"],
             row["catalog"],
             row["separate"],
+            row["submitter"],
         )
 
     def update_quantity(self, actor: Actor, snapshot: Snapshot, code: str, quantity: int) -> int:

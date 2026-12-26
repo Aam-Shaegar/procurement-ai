@@ -26,6 +26,7 @@ class Snapshot:
     batches: dict[str, str]
     catalog: str
     separate: bool = True
+    submitter: str | None = None
 
 
 @dataclass(frozen=True)

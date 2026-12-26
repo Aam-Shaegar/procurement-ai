@@ -17,6 +17,8 @@ IMMUTABLE = {
     "candidates",
     "templates",
     "errors",
+    "exports",
+    "receipts",
 }
 
 

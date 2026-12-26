@@ -9,7 +9,7 @@ import pytest
 from procurement.adapters.files import S3, SheetReader
 from procurement.domain.types import Actor, Role
 from procurement.repository.base import Database
-from procurement.repository.cabinet import CabinetRepository
+from procurement.repository.exchange import ExchangeRepository
 from procurement.repository.migrate import migrate
 from procurement.service.imports import Imports
 from procurement.service.requests import RequestsService
@@ -26,7 +26,7 @@ def db():
     migrate(admin, 1)
     migrate(admin)
     assert migrate(admin) == []
-    database = Database(os.environ["TEST_DSN"], CabinetRepository)
+    database = Database(os.environ["TEST_DSN"], ExchangeRepository)
     database.open()
     yield database
     database.close()

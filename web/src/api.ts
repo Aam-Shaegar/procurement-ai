@@ -168,6 +168,7 @@ export type Job = {
 };
 export type Workspace = {
   request: Head;
+  attachments: (Uploaded & { label: string; length: number })[];
   summary: Summary;
   jobs: Job[];
   scenarios: Result[];

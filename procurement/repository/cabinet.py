@@ -86,8 +86,8 @@ class CabinetRepository(AccessRepository):
             (request_id,),
         ).fetchall()
         scenarios = self.db.execute(
-            "SELECT id,revision,policy,body,creator,created FROM scenarios WHERE request_id=%s ORDER BY created DESC LIMIT 30",
-            (request_id,),
+            "SELECT id,revision,policy,body,creator,created FROM scenarios WHERE request_id=%s ORDER BY (id=%s) DESC,created DESC LIMIT 30",
+            (request_id, head["selected"]),
         ).fetchall()
         decisions = self.db.execute(
             "SELECT actor,phase,note,revision,scenario,created FROM decisions WHERE request_id=%s ORDER BY created DESC LIMIT 30",
@@ -96,6 +96,14 @@ class CabinetRepository(AccessRepository):
         history = self.db.execute(
             "SELECT number,changes,editor,created FROM revisions WHERE request_id=%s ORDER BY number DESC LIMIT 30",
             (request_id,),
+        ).fetchall()
+        attachments = self.db.execute(
+            """WITH refs AS (
+        SELECT payload->'command'->>'file_id' id, payload->'command'->'terms'->>'supplier' label
+        FROM jobs WHERE request_id=%s AND id=ANY(%s) AND state='done'
+        UNION SELECT split_part(body->>'source','/',1),'Потребность' FROM items WHERE catalog=%s AND ordinal=1)
+        SELECT f.original,f.digest,f.length,f.preview,r.label FROM refs r JOIN files f ON f.id=r.id ORDER BY r.label""",
+            (request_id, list(head["batches"].values()), head["catalog"]),
         ).fetchall()
         self.db.execute(
             "INSERT INTO seen(login,request_id,updated) VALUES(%s,%s,%s) ON CONFLICT(org,login,request_id) DO UPDATE SET updated=excluded.updated",
@@ -108,6 +116,7 @@ class CabinetRepository(AccessRepository):
             "scenarios": scenarios,
             "decisions": decisions,
             "history": history,
+            "attachments": attachments,
         }
 
     def matrix(

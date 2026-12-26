@@ -27,6 +27,25 @@ export function Admin() {
   const [data, setData] = useState<Settings>();
   const [error, setError] = useState("");
   const [seed, saveSeed] = useState("");
+  const [token, saveToken] = useState("");
+  const [rotate, confirmRotation] = useState(false);
+  const issue = async (login: string) => {
+    working(true);
+    try {
+      const result = await api<{ token: string }>(
+        "/settings/connectors/" + encodeURIComponent(login),
+        "POST",
+      );
+      saveToken(result.token);
+      edit(undefined);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      working(false);
+      confirmRotation(false);
+    }
+  };
   const [user, edit] = useState<Member>();
   const [busy, working] = useState(false);
   const load = () =>
@@ -83,7 +102,10 @@ export function Admin() {
               <button
                 key={member.login}
                 className="history"
-                onClick={() => edit(member)}
+                onClick={() => {
+                  confirmRotation(false);
+                  edit(member);
+                }}
               >
                 <ShieldCheck />
                 <b>{member.login}</b>
@@ -185,6 +207,28 @@ export function Admin() {
             }}
           >
             {error && <p className="error">{error}</p>}
+            {user.enabled &&
+              user.login &&
+              user.roles.length === 1 &&
+              user.roles[0] === "connector" && (
+                <div className="stack">
+                  {rotate && (
+                    <p className="warning">
+                      Прежний токен перестанет действовать. Обновите секрет в
+                      1С.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      rotate ? issue(user.login) : confirmRotation(true)
+                    }
+                  >
+                    {rotate ? "Подтвердить замену" : "Выпустить токен 1С"}
+                  </button>
+                </div>
+              )}
             <label>
               Логин
               <input
@@ -249,6 +293,18 @@ export function Admin() {
               Сохранить права
             </button>
           </form>
+        </Modal>
+      )}
+      {token && (
+        <Modal title="Доступ коннектора" close={() => saveToken("")}>
+          <div className="modalbody stack">
+            <p>
+              Сохраните токен в защищённом хранилище интеграции. Повторный
+              просмотр недоступен.
+            </p>
+            <code className="checksum">{token}</code>
+            <button onClick={() => saveToken("")}>Закрыть</button>
+          </div>
         </Modal>
       )}
       {seed && (

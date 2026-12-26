@@ -34,7 +34,7 @@ class ApproveScenario:
             store.check_actor(actor)
             snapshot = store.load_revision(command.request_id, command.revision, True)
             request = snapshot.revision
-            if snapshot.separate and request.author == actor.user:
+            if snapshot.separate and actor.user in {request.author, snapshot.submitter}:
                 raise Failure("Инициатор не может согласовать заявку", 403)
             if snapshot.selected != command.scenario:
                 raise Failure("Выбран другой расчёт", 409, scenario=snapshot.selected)

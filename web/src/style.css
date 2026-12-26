@@ -210,6 +210,26 @@ b {
   font-weight: 620;
 }
 small,
+.sample {
+  max-width: 100%;
+  overflow: auto;
+  margin-top: 8px;
+}
+.sample td {
+  position: static;
+  white-space: nowrap;
+  padding: 8px 12px;
+}
+.checksum {
+  overflow-wrap: anywhere;
+  display: block;
+  margin: 10px 0;
+}
+details summary {
+  cursor: pointer;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .muted,
 .blockhead p,
 .meta {

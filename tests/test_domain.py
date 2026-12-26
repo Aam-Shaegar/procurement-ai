@@ -18,7 +18,7 @@ from procurement.domain.types import (
     Verdict,
 )
 
-TODAY = date(2027, 1, 1)
+TODAY = date.today() + timedelta(days=14)
 SPEC = Specification("болт", 8, 40, "8.8")
 LINE = Line("M8", "Болт М8×40", 1200, SPEC)
 REQUEST = Revision("17", 4, "Центр", TODAY, "buyer", (LINE,), ("А", "Б", "В"))
