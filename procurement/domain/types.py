@@ -1,0 +1,309 @@
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
+from typing import Literal
+
+RULES = "fasteners-1"
+CENT = Decimal("0.01")
+
+
+class Failure(Exception):
+    def __init__(self, message: str, status: int = 422, **details):
+        super().__init__(message)
+        self.status = status
+        self.details = details
+
+
+class Role(StrEnum):
+    OWNER = "owner"
+    BUYER = "buyer"
+    OPERATOR = "operator"
+    EXPERT = "expert"
+    MANAGER = "manager"
+    ACCOUNTANT = "accountant"
+    ANALYST = "analyst"
+    SUPPORT = "support"
+    CONNECTOR = "connector"
+
+
+class Phase(StrEnum):
+    IMPORT = "import"
+    REVIEW = "review"
+    READY = "ready"
+    PENDING = "pending"
+    APPROVED = "approved"
+    EXPORTING = "exporting"
+    SENT = "sent"
+    RECEIVED = "received"
+
+
+@dataclass(frozen=True, slots=True)
+class Organization:
+    id: str
+    name: str
+    separate: bool = True
+    quota: int = 200000
+
+
+@dataclass(frozen=True, slots=True)
+class Warehouse:
+    id: str
+    name: str
+    division: str
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    org: str
+    user: str
+    roles: frozenset[Role]
+    limit: Decimal = Decimal(0)
+    category: str = "fasteners"
+    mfa: bool = False
+
+    def require(self, *roles: Role, privileged: bool = False) -> None:
+        if not self.roles.intersection(roles) or privileged and not self.mfa:
+            raise Failure("Недостаточно прав или нужен второй фактор", 403)
+
+
+@dataclass(frozen=True, slots=True)
+class Money:
+    amount: Decimal
+    currency: str = "RUB"
+    precision: int = 2
+
+    def __post_init__(self):
+        if (
+            not self.amount.is_finite()
+            or self.amount < 0
+            or self.amount > Decimal("9999999999999.99")
+            or self.precision != 2
+            or self.amount != self.amount.quantize(CENT)
+            or self.currency not in {"RUB", "USD", "EUR", "CNY"}
+        ):
+            raise Failure("Некорректная сумма, точность или валюта")
+
+    def __add__(self, other: Money) -> Money:
+        if self.currency != other.currency:
+            raise Failure("Валюты различаются")
+        return Money(self.amount + other.amount, self.currency)
+
+
+@dataclass(frozen=True, slots=True)
+class Specification:
+    kind: str
+    diameter: int | None
+    length: int | None
+    strength: str | None
+    standard: str = ""
+    coating: str = ""
+    pitch: Decimal | None = None
+    version: int = 1
+
+    def __post_init__(self):
+        if self.version < 1 or any(
+            v is not None and v <= 0 for v in (self.diameter, self.length, self.pitch)
+        ):
+            raise Failure("Размеры и версия должны быть положительными")
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    code: str
+    name: str
+    quantity: int
+    spec: Specification
+    unit: Literal["шт"] = "шт"
+    source: str = ""
+
+    def __post_init__(self):
+        if (
+            not self.code.strip()
+            or not self.name.strip()
+            or self.unit != "шт"
+            or type(self.quantity) is not int
+            or not 1 <= self.quantity <= 10_000_000
+        ):
+            raise Failure("Укажите код, название и целое количество в штуках")
+
+
+@dataclass(frozen=True, slots=True)
+class Revision:
+    id: str
+    number: int
+    warehouse: str
+    due: date
+    author: str
+    lines: tuple[Line, ...]
+    suppliers: tuple[str, ...]
+    budget: Money | None = None
+    currency: str = "RUB"
+    category: str = "fasteners"
+
+    def __post_init__(self):
+        if (
+            self.number < 1
+            or not self.lines
+            or len({line.code for line in self.lines}) != len(self.lines)
+        ):
+            raise Failure("Нужны уникальные строки заявки и положительная ревизия")
+        if (
+            self.category != "fasteners"
+            or self.currency != "RUB"
+            or self.budget
+            and self.budget.currency != self.currency
+        ):
+            raise Failure("Поддерживаются крепёж и смета в RUB")
+        if not self.warehouse or not self.suppliers or len(set(self.suppliers)) != len(self.suppliers):
+            raise Failure("Укажите склад и список разных поставщиков")
+
+
+@dataclass(frozen=True, slots=True)
+class Offer:
+    id: str
+    supplier: str
+    sku: str
+    name: str
+    spec: Specification
+    warehouse: str
+    valid: date
+    arrival: date
+    pack: int
+    price: Money | None
+    freight: Money | None
+    stock: int
+    minimum: int = 1
+    step: int = 1
+    vat: int = 0
+    included: bool = True
+    order_min: Decimal = Decimal(0)
+    source: str = ""
+
+    def __post_init__(self):
+        if (
+            any(
+                type(n) is not int or not 1 <= n <= 100_000_000
+                for n in (self.pack, self.minimum, self.step)
+            )
+            or not 0 <= self.stock <= 100_000_000
+        ):
+            raise Failure("Проверьте фасовку, остаток, минимум и кратность")
+        if (
+            not self.sku.strip()
+            or not self.supplier
+            or not self.name.strip()
+            or not 0 <= self.vat <= 100
+            or self.order_min < 0
+        ):
+            raise Failure("Проверьте артикул и условия поставщика")
+        if self.price and (
+            not self.price.amount or self.freight and self.price.currency != self.freight.currency
+        ):
+            raise Failure("Нужны положительная цена и единая валюта")
+
+    def pieces(self, packs: int) -> int:
+        if type(packs) is not int or packs < 0:
+            raise Failure("Число упаковок должно быть целым")
+        return packs * self.pack
+
+    def required(self, quantity: int) -> int:
+        if quantity <= 0:
+            raise Failure("Нет потребности")
+        raw = max(self.minimum, (quantity + self.pack - 1) // self.pack)
+        return (raw + self.step - 1) // self.step * self.step
+
+    def cost(self, packs: int) -> Money:
+        if self.price is None or packs <= 0 or type(packs) is not int:
+            raise Failure("Нет цены или количества")
+        tax = 100 if self.included else 100 + self.vat
+        amount = (self.price.amount * packs * tax / 100).quantize(CENT, ROUND_HALF_UP)
+        return Money(amount, self.price.currency)
+
+
+class Verdict(StrEnum):
+    EXACT = "exact"
+    ANALOG = "analog"
+    REJECT = "reject"
+    CLARIFY = "clarify"
+    REVIEW = "review"
+    UNDO = "undo"
+
+
+@dataclass(frozen=True, slots=True)
+class Pair:
+    code: str
+    offer: Offer
+    verdict: Verdict
+    reason: str
+    model: str = "rules"
+    score: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Policy:
+    tolerance: int = 5
+    split: bool = False
+    penalty: Decimal = Decimal(0)
+    objective: Literal["cost", "suppliers", "current"] = "cost"
+    seconds: float = 15
+
+    def __post_init__(self):
+        if (
+            not 0 <= self.tolerance <= 100
+            or not 0 <= self.penalty <= 1000000
+            or self.penalty != self.penalty.quantize(CENT)
+            or not 0 < self.seconds <= 120
+        ):
+            raise Failure("Недопустимый допуск, штраф или время")
+
+
+@dataclass(frozen=True, slots=True)
+class Allocation:
+    code: str
+    offer: str
+    supplier: str
+    sku: str
+    packs: int
+    units: int
+    goods: Decimal
+    delivery: Decimal
+    arrival: date
+
+
+@dataclass(frozen=True, slots=True)
+class Scenario:
+    status: str
+    rows: tuple[Allocation, ...]
+    total: Money
+    extra: int
+    penalty: Decimal
+    uncovered: dict[str, int]
+    reasons: dict[str, str]
+    bound: Decimal | None = None
+    gap: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Approval:
+    scenario: str
+    revision: int
+    approver: str
+    comment: str
+
+
+@dataclass(frozen=True, slots=True)
+class Draft:
+    key: str
+    scenario: str
+    revision: int
+    supplier: str
+    warehouse: str
+    rows: tuple[Allocation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Receipt:
+    key: str
+    number: str
+    posted: bool = False

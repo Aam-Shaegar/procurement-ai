@@ -2,7 +2,7 @@ RUFF ?= .venv/bin/ruff
 
 .PHONY: check
 check:
-	.venv/bin/python -m compileall -q scripts tests
+	.venv/bin/python -m compileall -q procurement scripts tests
 	$(RUFF) format --check .
 	$(RUFF) check .
 	.venv/bin/python scripts/guard.py index
