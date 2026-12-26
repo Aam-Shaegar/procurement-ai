@@ -65,6 +65,12 @@ class Imports:
             store.check_actor(actor)
             return store.register_file(actor, digest, name, len(data), sheets)
 
+    def metadata(self, actor: Actor, file_id: str) -> dict:
+        actor.require(Role.BUYER, Role.OPERATOR)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            return store.file(file_id)
+
     def contents(self, actor: Actor, file_id: str, sheet: str) -> list[list[str]]:
         actor.require(Role.BUYER, Role.OPERATOR)
         with self.database.transaction(actor.org) as store:

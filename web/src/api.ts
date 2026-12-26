@@ -1,0 +1,380 @@
+export type Role =
+  | "buyer"
+  | "expert"
+  | "manager"
+  | "accountant"
+  | "operator"
+  | "owner"
+  | "support"
+  | "analyst"
+  | "connector";
+export type Actor = { user: string; roles: Role[]; org: string; limit: string };
+export type Warehouse = { id: string; name: string; division: string };
+export type Profile = {
+  actor: Actor;
+  warehouses: Warehouse[];
+  name: string;
+  rules: string;
+};
+export type Summary = {
+  total: number;
+  covered: number;
+  disputed: number;
+  missing_price: number;
+  remaining: number;
+  expired: number;
+};
+export type Head = {
+  id: string;
+  title: string;
+  author: string;
+  warehouse: string;
+  phase: string;
+  number: number;
+  updated: string;
+  unread: boolean;
+  due: string;
+  suppliers: string[];
+  batches: Record<string, string>;
+  budget: string | null;
+  selected: string | null;
+};
+export type Money = { amount: string; currency: string };
+export type Spec = {
+  kind: string;
+  diameter: number | null;
+  length: number | null;
+  strength: string | null;
+  standard: string;
+  coating: string;
+  pitch: string | null;
+};
+export type Line = {
+  code: string;
+  name: string;
+  quantity: number;
+  spec: Spec;
+  source: string;
+};
+export type Offer = {
+  id: string;
+  supplier: string;
+  sku: string;
+  name: string;
+  pack: number;
+  price: Money | null;
+  freight: Money | null;
+  stock: number;
+  source: string;
+  spec: Spec;
+  arrival: string;
+  valid: string;
+  vat: number;
+  included: boolean;
+  step: number;
+  minimum: number;
+  order_min: string;
+};
+export type Pair = {
+  code: string;
+  offer: Offer;
+  verdict: string;
+  reason: string;
+};
+export type Row = {
+  body: Line;
+  ordinal: number;
+  code: string;
+  pairs: Pair[];
+  covered: boolean;
+};
+export type Matrix = { count: number; rows: Row[] };
+export type Review = {
+  actor: string;
+  revision: number;
+  offer: string;
+  verdict: string;
+  note: string;
+  created: string;
+};
+export type Match = {
+  line: Line;
+  pairs: Pair[];
+  mode: string;
+  count: number;
+  evidence: {
+    rows: {
+      id: string;
+      original: string[];
+      headers: string[];
+      ordinal: number;
+      file: string;
+    }[];
+    history: Review[];
+    rules: string;
+  };
+};
+export type Policy = {
+  tolerance: number;
+  split: boolean;
+  penalty: string;
+  objective: string;
+  seconds: number;
+};
+export type Allocation = {
+  code: string;
+  offer: string;
+  supplier: string;
+  sku: string;
+  packs: number;
+  units: number;
+  goods: string;
+  delivery: string;
+  arrival: string;
+};
+export type Result = {
+  id: string;
+  revision: number;
+  policy: Policy;
+  creator: string;
+  created: string;
+  body: {
+    status: string;
+    total: Money;
+    extra: number;
+    penalty: string;
+    uncovered: Record<string, number>;
+    reasons: Record<string, string>;
+    bound: string | null;
+    gap: string | null;
+    rows: Allocation[];
+  };
+};
+export type Job = {
+  id: string;
+  kind: string;
+  state: string;
+  processed: number;
+  errors: number;
+  attempt: number;
+  result: { message?: string; status?: string };
+  updated: string;
+  supplier: string | null;
+  file_id: string | null;
+  issues?: {
+    ordinal: number;
+    detail: { message: string; sheet: string; cell: string; value: string }[];
+  }[];
+};
+export type Workspace = {
+  request: Head;
+  summary: Summary;
+  jobs: Job[];
+  scenarios: Result[];
+  decisions: {
+    actor: string;
+    phase: string;
+    note: string;
+    revision: number;
+    scenario: string;
+    created: string;
+  }[];
+  history: {
+    number: number;
+    changes: Record<string, unknown>;
+    editor: string;
+    created: string;
+  }[];
+};
+export type Layout = {
+  sheet: string;
+  header: number;
+  mapping: Record<string, number>;
+};
+export type Uploaded = {
+  id: string;
+  digest: string;
+  original: string;
+  preview: (Layout & { headers: string[]; sample: string[][] })[];
+};
+export type Context = {
+  user: Profile;
+  work: Workspace;
+  go: (page: string, id?: string) => void;
+  refresh: () => Promise<void>;
+  run: (fn: () => Promise<void>, success?: string) => Promise<void>;
+  busy: boolean;
+};
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    text: string,
+    public details: Record<string, unknown>,
+  ) {
+    super(text);
+  }
+}
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const multipart = body instanceof FormData;
+  const resp = await fetch("/v1" + path, {
+    method,
+    signal,
+    credentials: "same-origin",
+    headers: {
+      "X-Procurement": "1",
+      ...(!multipart && body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: multipart ? body : body ? JSON.stringify(body) : undefined,
+  });
+  if (resp.status === 204) return undefined as T;
+  const data = await resp
+    .json()
+    .catch(() => ({ message: "Сервис не ответил. Проверьте соединение." }));
+  if (!resp.ok) {
+    if (resp.status === 401 && path !== "/sessions" && path !== "/me")
+      window.dispatchEvent(new Event("sessionexpired"));
+    const fields = data.fields
+      ?.map((field: string[]) => field.slice(1).join("."))
+      .join(", ");
+    const changes = data.changes
+      ?.map((item: { number: number; changes: Record<string, unknown> }) =>
+        describe(item.changes),
+      )
+      .join(" · ");
+    throw new ApiError(
+      resp.status,
+      [data.message, fields, changes].filter(Boolean).join(" · ") ||
+        "Не удалось выполнить запрос",
+      data,
+    );
+  }
+  return data as T;
+}
+export function describe(change: Record<string, unknown>) {
+  if (change.quantity) {
+    const q = change.quantity as { before: number; after: number };
+    return (
+      String(change.code) +
+      " · Количество " +
+      qty(q.before) +
+      " → " +
+      qty(q.after) +
+      " шт."
+    );
+  }
+  if (change.supplier) return "Обновлены цены · " + change.supplier;
+  if (change.reviews)
+    return (
+      "Проверка соответствий · " + (change.reviews as unknown[]).length + " пар"
+    );
+  return "Заявка создана";
+}
+export const qty = (n: number | string) =>
+  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(
+    Number(n),
+  );
+export const rub = (n: number | string) => qty(n) + " ₽";
+export const day = (date: string) =>
+  new Date(date.slice(0, 10) + "T12:00:00").toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+export const when = (date: string) =>
+  new Date(date).toLocaleString("ru-RU", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+export const phase: Record<string, string> = {
+  import: "Импорт",
+  review: "Проверка",
+  ready: "Рассчитана",
+  pending: "На согласовании",
+  approved: "Утверждена",
+  exporting: "Обмен",
+  sent: "Передана",
+  received: "Принята",
+};
+export const verdict: Record<string, string> = {
+  exact: "Идентично",
+  reject: "Исключено",
+  review: "На проверку",
+  analog: "Аналог",
+  clarify: "Уточнение",
+  undo: "Отменено",
+};
+export const roleName: Record<Role, string> = {
+  buyer: "Закупщик",
+  operator: "Оператор",
+  expert: "Эксперт",
+  manager: "Руководитель",
+  accountant: "Бухгалтер",
+  support: "Поддержка",
+  owner: "Владелец",
+  analyst: "Аналитик",
+  connector: "Коннектор",
+};
+export const objective: Record<string, string> = {
+  cost: "Минимум стоимости",
+  suppliers: "Меньше поставщиков",
+  current: "Текущий вариант",
+};
+export const status: Record<string, string> = {
+  optimal: "Оптимально",
+  feasible: "Оптимальность не доказана",
+  current: "По приоритету",
+  partial: "Частичное покрытие",
+  infeasible: "Нет решения",
+  incomplete: "Неполная смета",
+  timeout: "Лимит времени",
+};
+export const jobs: Record<string, string> = {
+  queued: "В очереди",
+  running: "В работе",
+  done: "Готово",
+  failed: "Ошибка",
+  cancelled: "Отменено",
+};
+export const has = (user: Profile, ...roles: Role[]) =>
+  roles.some((r) => user.actor.roles.includes(r));
+export const version = (w: Workspace) => ({
+  request_id: w.request.id,
+  revision: w.request.number,
+});
+export const allowed = (r: Result) =>
+  ["optimal", "feasible", "current"].includes(r.body.status);
+export const best = (w: Workspace) =>
+  w.scenarios
+    .filter((r) => r.revision === w.request.number && allowed(r))
+    .sort(
+      (a, b) => Number(a.body.total.amount) - Number(b.body.total.amount),
+    )[0];
+export const baseline = (w: Workspace) =>
+  w.scenarios.find(
+    (s) =>
+      s.revision === w.request.number &&
+      s.policy.objective === "current" &&
+      allowed(s),
+  );
+export async function waitForJob(key: string, refresh: () => Promise<void>) {
+  for (let attempt = 0; attempt < 360; attempt++) {
+    const job = await api<Job>("/jobs/" + key);
+    if (job.state === "done") {
+      await refresh();
+      return;
+    }
+    if (["failed", "cancelled"].includes(job.state)) {
+      await refresh();
+      throw new Error(job.result.message || "Операция отменена");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+  throw new Error("Проверка продолжается. Статус доступен в журнале.");
+}

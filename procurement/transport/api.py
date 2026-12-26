@@ -221,6 +221,10 @@ def router(services: Services, secure: bool) -> APIRouter:
             201,
         )
 
+    @api.get("/files/{file_id}")
+    def metadata(file_id: Key, actor: Signed):
+        return response(services.imports.metadata(actor, file_id))
+
     @api.get("/templates")
     def template(supplier: Short, actor: Signed):
         return response(services.cabinet.template(actor, supplier))
