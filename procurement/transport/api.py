@@ -1,0 +1,286 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyCookie
+from pydantic import Field, SecretStr
+from pydantic_core import to_jsonable_python
+
+from procurement.domain.imports import ImportCommand, Layout, Terms
+from procurement.domain.types import Actor, Money, Revision, Role, Warehouse
+from procurement.service.access import Access
+from procurement.service.cabinet import Cabinet
+from procurement.service.calculations import Calculations
+from procurement.service.imports import Imports
+from procurement.service.ports import Approve
+from procurement.service.requests import RequestsService
+from procurement.service.reviews import Review, ReviewService
+from procurement.transport.commands import ApprovalInput, CalculateInput, Input, Key, Note, Version
+
+COOKIE = "procurement_session"
+Short = Annotated[str, Field(min_length=1, max_length=96)]
+Offset = Annotated[int, Query(ge=0, le=1_000_000)]
+
+
+class Login(Input):
+    org: Annotated[str, Field(pattern=r"^[\w-]{1,64}$")]
+    login: Key
+    password: SecretStr = Field(max_length=256)
+    otp: str = Field(pattern=r"^\d{6}$")
+
+
+class Member(Input):
+    login: Key
+    roles: frozenset[Role] = Field(min_length=1)
+    limit: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    category: Literal["fasteners", "none"] = "fasteners"
+    enabled: bool = True
+
+    def member(self, org: str) -> Actor:
+        return Actor(org, self.login, self.roles, self.limit, self.category)
+
+
+class Invite(Member):
+    password: SecretStr = Field(min_length=14, max_length=256)
+
+
+class Rules(Input):
+    quota: int = Field(ge=0, le=100_000_000)
+    separate: bool
+    warehouse: Warehouse | None = None
+
+
+class NewRequest(Input):
+    id: Key
+    title: Short
+    warehouse: Short
+    due: date
+    suppliers: list[Short] = Field(min_length=1, max_length=50)
+    budget: Decimal | None = Field(None, ge=0, max_digits=15, decimal_places=2)
+    file_id: Key
+    layout: Layout
+
+
+class Quantity(Version):
+    code: Short
+    quantity: int = Field(gt=0, le=10_000_000, strict=True)
+
+
+class NewImport(Version):
+    file_id: Key
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    layout: Layout
+    terms: Terms
+    accept_changes: bool = False
+
+
+class Match(Version):
+    code: Short
+
+
+class Choices(Version):
+    choices: list[Review] = Field(min_length=1, max_length=100)
+
+
+class Submit(Version):
+    scenario: Key
+    comment: Note
+
+
+@dataclass(frozen=True)
+class Services:
+    access: Access
+    cabinet: Cabinet
+    requests: RequestsService
+    imports: Imports
+    reviews: ReviewService
+    calculations: Calculations
+    approval: Approve
+    today: Callable[[], date]
+
+
+def response(data, code: int = 200) -> JSONResponse:
+    return JSONResponse(to_jsonable_python(data), status_code=code)
+
+
+def session_check(access: Access):
+    cookie = APIKeyCookie(name=COOKIE, auto_error=False)
+
+    def actor(token: Annotated[str | None, Depends(cookie)]) -> Actor:
+        return access.session(token or "")
+
+    return actor
+
+
+def router(services: Services, secure: bool) -> APIRouter:
+    api = APIRouter(prefix="/v1")
+    principal = session_check(services.access)
+    Signed = Annotated[Actor, Depends(principal)]
+
+    @api.post("/sessions")
+    def login(data: Login, request: Request):
+        token = services.access.login(
+            data.org,
+            data.login,
+            data.password.get_secret_value(),
+            data.otp,
+            request.client.host if request.client else "local",
+        )
+        out = response({"authenticated": True}, 201)
+        out.set_cookie(
+            COOKIE, token, max_age=28800, secure=secure, httponly=True, samesite="strict", path="/"
+        )
+        return out
+
+    @api.delete("/sessions")
+    def logout(request: Request):
+        services.access.logout(request.cookies.get(COOKIE, ""))
+        out = Response(status_code=204)
+        out.delete_cookie(COOKIE, path="/", secure=secure, httponly=True, samesite="strict")
+        return out
+
+    @api.get("/me")
+    def profile(actor: Signed):
+        return response(services.cabinet.profile(actor))
+
+    @api.get("/settings")
+    def settings(actor: Signed):
+        return response(services.access.settings(actor))
+
+    @api.post("/settings/members")
+    def invite(data: Invite, actor: Signed):
+        seed = services.access.invite(actor, data.member(actor.org), data.password.get_secret_value())
+        return response({"totp_seed": seed}, 201)
+
+    @api.put("/settings/members")
+    def update(data: Member, actor: Signed):
+        services.access.update(actor, data.member(actor.org), data.enabled)
+        return Response(status_code=204)
+
+    @api.put("/settings")
+    def configure(data: Rules, actor: Signed):
+        services.access.configure(actor, data.separate, data.quota, data.warehouse)
+        return Response(status_code=204)
+
+    @api.get("/requests")
+    def requests(
+        actor: Signed, warehouse: str = "", phase: str = "", search: str = "", offset: Offset = 0
+    ):
+        return response(services.cabinet.queue(actor, warehouse, phase, search, offset))
+
+    @api.post("/requests")
+    def create(data: NewRequest, actor: Signed):
+        lines = services.imports.demand(actor, data.file_id, data.layout)
+        request = Revision(
+            data.id,
+            1,
+            data.warehouse,
+            data.due,
+            actor.user,
+            lines,
+            tuple(data.suppliers),
+            Money(data.budget) if data.budget is not None else None,
+        )
+        services.requests.create(actor, request, data.title)
+        return response({"id": data.id, "revision": 1}, 201)
+
+    @api.get("/requests/{request_id}")
+    def workspace(request_id: Key, actor: Signed):
+        return response(services.cabinet.workspace(actor, request_id))
+
+    @api.patch("/requests")
+    def quantity(data: Quantity, actor: Signed):
+        revision = services.requests.quantity(
+            actor, data.request_id, data.revision, data.code, data.quantity
+        )
+        return response({"revision": revision})
+
+    @api.get("/requests/{request_id}/matrix")
+    def matrix(
+        request_id: Key,
+        actor: Signed,
+        revision: int,
+        search: str = "",
+        scope: Literal["all", "review", "uncovered", "missing", "covered", "expired"] = "all",
+        order: Literal["line", "name", "quantity", "offers"] = "line",
+        offset: Offset = 0,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ):
+        return response(
+            services.cabinet.matrix(actor, request_id, revision, search, scope, order, offset, limit)
+        )
+
+    @api.post("/files")
+    def upload(file: UploadFile, actor: Signed):
+        return response(
+            services.imports.upload(actor, file.filename or "", file.file.read(16 * 1024 * 1024 + 1)),
+            201,
+        )
+
+    @api.get("/templates")
+    def template(supplier: Short, actor: Signed):
+        return response(services.cabinet.template(actor, supplier))
+
+    @api.post("/imports", status_code=202)
+    def submit_import(data: NewImport, actor: Signed):
+        key = services.imports.enqueue(
+            actor,
+            ImportCommand(
+                data.request_id,
+                data.revision,
+                data.file_id,
+                data.digest,
+                data.layout,
+                data.terms,
+                data.accept_changes,
+            ),
+        )
+        return response({"job": key, "report": f"/v1/jobs/{key}"}, 202)
+
+    @api.get("/jobs")
+    def jobs(actor: Signed):
+        return response(services.cabinet.jobs(actor))
+
+    @api.get("/jobs/{key}")
+    def report(key: Key, actor: Signed, offset: Offset = 0):
+        return response(services.calculations.report(actor, key, offset))
+
+    @api.post("/jobs/{key}/{action}")
+    def change_job(key: Key, action: Literal["retry", "cancel"], actor: Signed):
+        services.calculations.manage(actor, key, action)
+        return Response(status_code=204)
+
+    @api.post("/matches")
+    def matches(data: Match, actor: Signed):
+        return response(services.reviews.match(actor, data.request_id, data.revision, data.code))
+
+    @api.post("/reviews")
+    def reviews(data: Choices, actor: Signed):
+        return response(
+            {"revision": services.reviews.review(actor, data.request_id, data.revision, data.choices)}
+        )
+
+    @api.post("/scenarios", status_code=202)
+    def calculate(data: CalculateInput, actor: Signed):
+        key = services.calculations.enqueue(actor, data.command())
+        return response({"job": key, "report": f"/v1/jobs/{key}"}, 202)
+
+    @api.post("/submissions")
+    def submit(data: Submit, actor: Signed):
+        return response(
+            {
+                "phase": services.requests.submit(
+                    actor, data.request_id, data.revision, data.scenario, data.comment, services.today()
+                )
+            }
+        )
+
+    @api.post("/approvals")
+    def approve(data: ApprovalInput, actor: Signed):
+        return response({"phase": services.approval.execute(actor, data.command(), services.today())})
+
+    return api

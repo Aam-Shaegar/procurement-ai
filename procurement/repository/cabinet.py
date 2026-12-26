@@ -1,0 +1,164 @@
+from psycopg import sql
+
+from procurement.domain.rules import judge
+from procurement.domain.types import RULES, Actor, Verdict
+from procurement.repository.access import AccessRepository
+from procurement.repository.requests import LINES, OFFERS
+
+SUMMARY = """WITH latest AS (
+ SELECT DISTINCT ON (code,offer) code,offer,verdict FROM reviews
+ WHERE request_id=%(id)s AND revision<=%(rev)s ORDER BY code,offer,revision DESC
+), active AS (
+ SELECT c.code,coalesce(l.verdict,c.verdict) AS verdict, o.body->'price'->>'amount' AS amount,
+ (o.body->>'valid')::date < current_date AS expired,
+ (o.body->>'arrival')::date<=%(due)s AS on_time,
+ (o.body->>'stock')::int >= (o.body->>'minimum')::int AS in_stock,
+ o.body->'price'->>'currency' AS currency
+ FROM candidates c JOIN offers o ON (o.org,o.id)=(c.org,c.offer)
+ LEFT JOIN latest l ON (l.code,l.offer)=(c.code,c.offer)
+ WHERE c.catalog=%(catalog)s AND c.batch=ANY(%(batches)s)
+), totals AS (
+ SELECT code,count(*) AS offers,
+ bool_or(verdict IN ('exact','analog') AND amount IS NOT NULL AND NOT expired AND on_time AND in_stock AND currency='RUB') AS covered,
+ bool_or(verdict IN ('review','clarify','undo')) AS disputed,
+ bool_or(amount IS NULL) AS missing_price,
+ count(*) FILTER(WHERE expired) AS expired
+ FROM active GROUP BY code
+), matrix AS (
+ SELECT i.ordinal,i.code,i.body,coalesce(t.offers,0) offers,coalesce(t.covered,false) covered,
+ coalesce(t.disputed,false) disputed,coalesce(t.missing_price,false) missing_price,coalesce(t.expired,0) expired
+ FROM items i LEFT JOIN totals t USING(code) WHERE i.catalog=%(catalog)s
+) """
+
+
+def parameters(head):
+    return {
+        "id": head["id"],
+        "rev": head["number"],
+        "due": head["due"],
+        "catalog": head["catalog"],
+        "batches": list(head["batches"].values()),
+    }
+
+
+class CabinetRepository(AccessRepository):
+    def profile(self, actor: Actor) -> dict:
+        return {
+            "actor": actor,
+            "name": self.one("SELECT name FROM organizations")["name"],
+            "warehouses": self.db.execute(
+                "SELECT id,name,division FROM warehouses ORDER BY name"
+            ).fetchall(),
+            "rules": RULES,
+        }
+
+    def queue(self, login: str, warehouse: str, phase: str, search: str, offset: int) -> list[dict]:
+        rows = self.db.execute(
+            """SELECT q.id,q.title,q.author,q.warehouse,q.phase,q.number,q.updated,r.due,r.batches,r.catalog,
+        (s.updated IS NULL OR s.updated<q.updated) unread FROM requests q
+        JOIN revisions r ON (q.org,q.id,q.number)=(r.org,r.request_id,r.number)
+        LEFT JOIN seen s ON (q.org,q.id)=(s.org,s.request_id) AND s.login=%s
+        WHERE (%s='' OR warehouse=%s) AND (%s='' OR phase=%s) AND
+        (%s='' OR strpos(lower(q.title || ' ' || q.id),lower(%s))>0)
+        ORDER BY q.updated DESC,q.id LIMIT 50 OFFSET %s""",
+            (login, warehouse, warehouse, phase, phase, search, search, offset),
+        ).fetchall()
+        for row in rows:
+            row.update(self.summary(row))
+        return rows
+
+    def summary(self, head: dict) -> dict:
+        return self.one(
+            SUMMARY
+            + """SELECT count(*) AS total,count(*) FILTER(WHERE covered) AS covered,
+        count(*) FILTER(WHERE disputed) AS disputed,count(*) FILTER(WHERE NOT covered) AS remaining,
+        count(*) FILTER(WHERE missing_price OR offers=0) AS missing_price,coalesce(sum(expired),0)::int AS expired FROM matrix""",
+            parameters(head),
+        )
+
+    def workspace(self, request_id: str, login: str) -> dict:
+        head = self.head(request_id)
+        summary = self.summary(head)
+        jobs = self.db.execute(
+            """SELECT id,kind,state,processed,errors,attempt,result,updated,
+        payload->'command'->'terms'->>'supplier' AS supplier,
+        payload->'command'->>'file_id' AS file_id FROM jobs WHERE request_id=%s ORDER BY created DESC LIMIT 50""",
+            (request_id,),
+        ).fetchall()
+        scenarios = self.db.execute(
+            "SELECT id,revision,policy,body,creator,created FROM scenarios WHERE request_id=%s ORDER BY created DESC LIMIT 30",
+            (request_id,),
+        ).fetchall()
+        decisions = self.db.execute(
+            "SELECT actor,phase,note,revision,scenario,created FROM decisions WHERE request_id=%s ORDER BY created DESC LIMIT 30",
+            (request_id,),
+        ).fetchall()
+        history = self.db.execute(
+            "SELECT number,changes,editor,created FROM revisions WHERE request_id=%s ORDER BY number DESC LIMIT 30",
+            (request_id,),
+        ).fetchall()
+        self.db.execute(
+            "INSERT INTO seen(login,request_id,updated) VALUES(%s,%s,%s) ON CONFLICT(org,login,request_id) DO UPDATE SET updated=excluded.updated",
+            (login, request_id, head["updated"]),
+        )
+        return {
+            "request": head,
+            "summary": summary,
+            "jobs": jobs,
+            "scenarios": scenarios,
+            "decisions": decisions,
+            "history": history,
+        }
+
+    def matrix(
+        self,
+        request_id: str,
+        revision: int,
+        search: str,
+        scope: str,
+        order: str,
+        offset: int,
+        limit: int,
+    ) -> dict:
+        head = self.head(request_id, revision)
+        filters = {
+            "all": "true",
+            "review": "disputed",
+            "uncovered": "NOT covered",
+            "missing": "missing_price OR offers=0",
+            "covered": "covered",
+            "expired": "expired>0",
+        }
+        orders = {
+            "line": "ordinal",
+            "name": "body->>'name',ordinal",
+            "quantity": "(body->>'quantity')::int DESC,ordinal",
+            "offers": "offers DESC,ordinal",
+        }
+        query = sql.SQL(
+            SUMMARY
+            + """SELECT *,count(*) OVER() AS filtered FROM matrix WHERE ({}) AND
+        strpos(lower(code||' '||(body->>'name')),lower(%(search)s))>0
+        ORDER BY {} LIMIT %(limit)s OFFSET %(offset)s"""
+        ).format(sql.SQL(filters[scope]), sql.SQL(orders[order]))
+        rows = self.db.execute(
+            query, {**parameters(head), "search": search, "offset": offset, "limit": limit}
+        ).fetchall()
+        lines = {row["code"]: LINES.validate_python(row["body"]) for row in rows}
+        cells: dict[str, list] = {key: [] for key in lines}
+        if lines:
+            for candidate in self.candidate_rows(
+                request_id, revision, head["catalog"], head["batches"].values(), list(lines)
+            ):
+                code = candidate["code"]
+                offer = OFFERS.validate_python(candidate["body"])
+                cells[code].append(judge(lines[code], offer, Verdict(candidate["verdict"])))
+        return {
+            "count": rows[0]["filtered"] if rows else 0,
+            "rows": [{**row, "pairs": cells[row["code"]]} for row in rows],
+        }
+
+    def recent_jobs(self) -> list[dict]:
+        return self.db.execute(
+            "SELECT id,kind,state,processed,errors,updated,attempt,created FROM jobs ORDER BY updated DESC LIMIT 100"
+        ).fetchall()

@@ -1,0 +1,124 @@
+import hashlib
+import secrets
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Protocol
+
+from procurement.domain.types import Actor, Failure, Organization, Role, Warehouse
+
+
+class Credentials(Protocol):
+    def issue(self, password: str) -> tuple[str, str, str]: ...
+    def authenticate(self, password: str, otp: str, entry: dict | None) -> int | None: ...
+
+
+class AccessStore(Protocol):
+    def bootstrap(self, organization: Organization, warehouse: Warehouse) -> None: ...
+    def add_member(self, member: Actor, password_hash: str, encrypted: str, by: str) -> None: ...
+    def credentials(self, login: str) -> dict | None: ...
+    def start_session(self, login: str, digest: str, counter: int, epoch: int) -> None: ...
+    def resolve(self, digest: str) -> Actor: ...
+    def logout(self, digest: str) -> None: ...
+    def change_access(self, by: Actor, member: Actor, enabled: bool) -> None: ...
+    def check_actor(self, actor: Actor) -> None: ...
+    def settings(self) -> dict: ...
+    def add_warehouse(self, warehouse: Warehouse, by: str) -> None: ...
+    def set_rules(self, separate: bool, quota: int, by: str) -> None: ...
+    def allow(self, key: str, limit: int) -> bool: ...
+
+
+class AccessDatabase(Protocol):
+    def transaction(self, org: str) -> AbstractContextManager[AccessStore]: ...
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def split(token: str) -> tuple[str, str]:
+    org, sep, value = token.partition(".")
+    if not sep or len(value) != 43 or not org or len(org) > 64:
+        raise Failure("Войдите в кабинет", 401)
+    return org, digest(value)
+
+
+@dataclass(frozen=True)
+class Access:
+    database: AccessDatabase
+    passwords: Credentials
+
+    def provision(
+        self, organization: Organization, warehouse: Warehouse, owner: Actor, password: str
+    ) -> str:
+        if (
+            owner.org != organization.id
+            or Role.OWNER not in owner.roles
+            or "." in owner.org
+            or len(password) < 14
+        ):
+            raise Failure("Проверьте код организации, роль и длину пароля")
+        hashed, encrypted, seed = self.passwords.issue(password)
+        with self.database.transaction(organization.id) as store:
+            store.bootstrap(organization, warehouse)
+            store.add_member(owner, hashed, encrypted, owner.user)
+        return seed
+
+    def invite(self, owner: Actor, member: Actor, password: str) -> str:
+        owner.require(Role.OWNER, privileged=True)
+        if member.org != owner.org or not member.roles or len(password) < 14:
+            raise Failure("Пароль от 14 знаков, нужны организация и роли")
+        hashed, encrypted, seed = self.passwords.issue(password)
+        with self.database.transaction(owner.org) as store:
+            store.check_actor(owner)
+            store.add_member(member, hashed, encrypted, owner.user)
+        return seed
+
+    def update(self, actor: Actor, member: Actor, enabled: bool) -> None:
+        actor.require(Role.OWNER, privileged=True)
+        if member.user == actor.user or member.org != actor.org or not member.roles:
+            raise Failure("Нельзя менять собственные полномочия или организацию", 403)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            store.change_access(actor, member, enabled)
+
+    def login(self, org: str, login: str, password: str, otp: str, client: str) -> str:
+        with self.database.transaction(org) as store:
+            allowed = store.allow("sign:" + digest(client + ":" + login), 8)
+            row = store.credentials(login) if allowed else None
+        if not allowed:
+            raise Failure("Повторите вход через минуту", 429)
+        counter = self.passwords.authenticate(password, otp, row)
+        if counter is None or not row:
+            raise Failure("Неверные данные входа или код уже применён", 401)
+        value = secrets.token_urlsafe(32)
+        with self.database.transaction(org) as store:
+            store.start_session(login, digest(value), counter, row["epoch"])
+        return org + "." + value
+
+    def session(self, token: str) -> Actor:
+        org, hashed = split(token)
+        with self.database.transaction(org) as store:
+            actor = store.resolve(hashed)
+            allowed = store.allow("member:" + actor.user, 360)
+        if not allowed:
+            raise Failure("Слишком много запросов", 429)
+        return actor
+
+    def logout(self, token: str) -> None:
+        org, hashed = split(token)
+        with self.database.transaction(org) as store:
+            store.logout(hashed)
+
+    def settings(self, actor: Actor) -> dict:
+        actor.require(Role.OWNER, privileged=True)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            return store.settings()
+
+    def configure(self, actor: Actor, separate: bool, quota: int, warehouse: Warehouse | None) -> None:
+        actor.require(Role.OWNER, privileged=True)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            store.set_rules(separate, quota, actor.user)
+            if warehouse:
+                store.add_warehouse(warehouse, actor.user)
