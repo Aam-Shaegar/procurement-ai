@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from procurement.domain.types import Policy
 from procurement.service.ports import ApprovalCommand, Calculation
@@ -23,6 +23,17 @@ class Version(Input):
 class CalculateInput(Version):
     policy: Policy
     key: Key
+
+    @field_validator("policy", mode="before")
+    @classmethod
+    def policy_types(cls, value):
+        if isinstance(value, dict) and (
+            ("tolerance" in value and type(value["tolerance"]) is not int)
+            or ("split" in value and type(value["split"]) is not bool)
+            or ("seconds" in value and type(value["seconds"]) not in (int, float))
+        ):
+            raise ValueError("Проверьте типы допуска, дробления и времени")
+        return value
 
     def command(self) -> Calculation:
         return Calculation(self.request_id, self.revision, self.policy, self.key)

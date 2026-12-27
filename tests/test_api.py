@@ -6,11 +6,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import pytest
 from cryptography.fernet import Fernet
+from pydantic import ValidationError
 
 from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build
-from procurement.domain.types import Actor, Organization, Role, Warehouse
+from procurement.domain.types import Actor, Failure, Organization, Role, Warehouse
 from procurement.service.imports import ImportWorker
 from procurement.service.matching import SizeIndex
 from scripts.code import active_code
@@ -103,23 +105,23 @@ def test_http_flow(db, imports):
             assert (await lead.get("/v1/requests")).json()[0]["unread"]
             file, layout = await upload("a.csv")
             version = {"request_id": "17", "revision": 1}
-            queued = await buyer.post(
-                "/v1/imports",
-                json={
-                    **version,
-                    "file_id": file["id"],
-                    "digest": file["digest"],
-                    "layout": layout,
-                    "terms": {
-                        "supplier": "А",
-                        "included": True,
-                        "vat": 0,
-                        "valid": day,
-                        "arrival": day,
-                        "freight": {"amount": "1800"},
-                    },
+            command = {
+                **version,
+                "file_id": file["id"],
+                "digest": file["digest"],
+                "layout": layout,
+                "terms": {
+                    "supplier": "А",
+                    "included": True,
+                    "vat": 0,
+                    "valid": day,
+                    "arrival": day,
+                    "freight": {"amount": "1800"},
                 },
-            )
+            }
+            excessive = {**command, "terms": {**command["terms"], "order_min": "1e100"}}
+            assert (await buyer.post("/v1/imports", json=excessive)).status_code == 422
+            queued = await buyer.post("/v1/imports", json=command)
             assert queued.status_code == 202, queued.text
             address = queued.json()["report"]
             assert (await buyer.post(address + "/cancel")).status_code == 204
@@ -191,3 +193,47 @@ def test_http_flow(db, imports):
             assert next(item["roles"] for item in people if item["login"] == "lead") == ["analyst"]
 
     asyncio.run(run())
+
+
+def test_numeric_and_boolean_command_fields_are_distinct():
+    from procurement.transport.api import NewImport
+    from procurement.transport.commands import CalculateInput
+
+    version = {"request_id": "17", "revision": 1}
+    draft = {
+        **version,
+        "file_id": "X",
+        "digest": "a" * 64,
+        "layout": {"sheet": "A", "header": 1, "mapping": {"name": 1}},
+    }
+    terms = {
+        "supplier": "А",
+        "valid": "2027-01-01",
+        "arrival": "2027-01-01",
+        "included": True,
+        "vat": 10,
+        "freight": None,
+    }
+    for change in ({"order_min": "1e100"}, {"vat": True}, {"included": "false"}):
+        with pytest.raises((Failure, ValidationError)):
+            NewImport.model_validate({**draft, "terms": {**terms, **change}})
+    for change in ({"tolerance": True}, {"split": "false"}, {"seconds": True}):
+        with pytest.raises((Failure, ValidationError)):
+            CalculateInput.model_validate({**version, "key": "S8", "policy": change})
+    for layout in ({"header": True}, {"mapping": {"name": False}}):
+        with pytest.raises(ValidationError):
+            NewImport.model_validate({**draft, "terms": terms, "layout": {**draft["layout"], **layout}})
+    with pytest.raises(ValidationError):
+        NewImport.model_validate({**draft, "terms": terms, "accept_changes": "yes"})
+
+
+def test_control_flags_follow_boolean_schema():
+    from procurement.transport.api import Acknowledgement, Member, Rules
+
+    for command, data in (
+        (Member, {"login": "buyer", "roles": ["buyer"], "limit": 0, "enabled": "on"}),
+        (Rules, {"quota": 1, "separate": 0}),
+        (Acknowledgement, {"key": "receipt", "number": "1", "posted": "true"}),
+    ):
+        with pytest.raises(ValidationError):
+            command.model_validate(data)

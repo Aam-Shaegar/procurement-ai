@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import Field, SecretStr
+from pydantic import BeforeValidator, Field, SecretStr, field_validator
 from pydantic_core import to_jsonable_python
 
 from procurement.domain.imports import ImportCommand, Layout, Terms
@@ -64,6 +64,21 @@ Short = Annotated[str, Field(min_length=1, max_length=96)]
 Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 
 
+def layout_types(value):
+    if isinstance(value, dict):
+        mapping = value.get("mapping")
+        if (
+            type(value.get("header")) is not int
+            or not isinstance(mapping, dict)
+            or any(type(index) is not int for index in mapping.values())
+        ):
+            raise ValueError("Для шапки и столбцов нужны целые номера")
+    return value
+
+
+FileLayout = Annotated[Layout, BeforeValidator(layout_types)]
+
+
 class Login(Input):
     org: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     login: Key
@@ -76,7 +91,7 @@ class Member(Input):
     roles: frozenset[Role] = Field(min_length=1)
     limit: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
     category: Literal["fasteners", "none"] = "fasteners"
-    enabled: bool = True
+    enabled: bool = Field(True, strict=True)
 
     def member(self, org: str) -> Actor:
         return Actor(org, self.login, self.roles, self.limit, self.category)
@@ -92,7 +107,7 @@ class Invite(Member, NewPassword):
 
 class Rules(Input):
     quota: int = Field(ge=0, le=100_000_000)
-    separate: bool
+    separate: bool = Field(strict=True)
     warehouse: Warehouse | None = None
 
 
@@ -104,7 +119,7 @@ class NewRequest(Input):
     suppliers: list[Short] = Field(min_length=1, max_length=50)
     budget: Decimal | None = Field(None, ge=0, max_digits=15, decimal_places=2)
     file_id: Key
-    layout: Layout
+    layout: FileLayout
 
 
 class Quantity(Version):
@@ -115,9 +130,18 @@ class Quantity(Version):
 class NewImport(Version):
     file_id: Key
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    layout: Layout
+    layout: FileLayout
     terms: Terms
-    accept_changes: bool = False
+    accept_changes: bool = Field(False, strict=True)
+
+    @field_validator("terms", mode="before")
+    @classmethod
+    def tax_types(cls, value):
+        if isinstance(value, dict) and (
+            type(value.get("vat")) is not int or type(value.get("included")) is not bool
+        ):
+            raise ValueError("Проверьте ставку НДС и признак включения налога")
+        return value
 
 
 class Match(Version):
@@ -171,7 +195,7 @@ class Export(Version):
 class Acknowledgement(Input):
     key: Key
     number: str = Field("", max_length=80)
-    posted: bool = False
+    posted: bool = Field(False, strict=True)
     error: str = Field("", max_length=500)
 
 

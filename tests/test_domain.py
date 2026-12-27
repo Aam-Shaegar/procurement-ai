@@ -91,3 +91,31 @@ def test_transition():
     with pytest.raises(Failure):
         move(Phase.PENDING, Phase.APPROVED, BUYER)
     assert state == Phase.REVIEW
+
+
+@pytest.mark.parametrize("minimum", ["1e100", "10000000000000", "0.001", "-0.01", "NaN", "Infinity"])
+def test_supplier_minimum_has_money_precision_and_range(minimum):
+    from procurement.domain.imports import Terms
+
+    with pytest.raises(Failure):
+        Terms("А", TODAY, TODAY, A.freight, True, 10, order_min=D(minimum))
+    with pytest.raises(Failure):
+        replace(A, order_min=D(minimum))
+
+
+def test_decimal_bounds_and_integral_units():
+    from procurement.domain.imports import Terms
+    from procurement.domain.types import Policy
+
+    highest = D("9999999999999.99")
+    assert Terms("А", TODAY, TODAY, None, False, 0, order_min=highest).order_min == highest
+    assert replace(A, order_min=highest).order_min == highest
+    for changes in ({"stock": True}, {"vat": False}, {"included": 1}):
+        with pytest.raises(Failure):
+            replace(A, **changes)
+    for quantity in (True, D("2.50")):
+        with pytest.raises(Failure):
+            A.required(quantity)
+    for policy in ({"penalty": D("NaN")}, {"tolerance": True}, {"split": "false"}):
+        with pytest.raises(Failure):
+            Policy(**policy)

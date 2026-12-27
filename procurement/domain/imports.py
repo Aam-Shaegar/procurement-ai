@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from procurement.domain.types import Failure, Money, Offer, Pair
+from procurement.domain.types import Failure, Money, Offer, Pair, valid_amount
 
 
 @dataclass(frozen=True)
@@ -20,8 +20,9 @@ class Terms:
     def __post_init__(self):
         if (
             not self.supplier.strip()
-            or self.order_min < 0
-            or self.order_min != self.order_min.quantize(Decimal("0.01"))
+            or not valid_amount(self.order_min)
+            or type(self.included) is not bool
+            or type(self.vat) is not int
             or not 0 <= self.vat <= 100
         ):
             raise Failure("Уточните поставщика, сумму минимума и налог")

@@ -8,6 +8,15 @@ RULES = "fasteners-2"
 CENT = Decimal("0.01")
 
 
+def valid_amount(value: Decimal) -> bool:
+    return (
+        isinstance(value, Decimal)
+        and value.is_finite()
+        and 0 <= value <= Decimal("9999999999999.99")
+        and value == value.quantize(CENT)
+    )
+
+
 class Failure(Exception):
     def __init__(self, message: str, status: int = 422, **details):
         super().__init__(message)
@@ -83,11 +92,8 @@ class Money:
 
     def __post_init__(self):
         if (
-            not self.amount.is_finite()
-            or self.amount < 0
-            or self.amount > Decimal("9999999999999.99")
+            not valid_amount(self.amount)
             or self.precision != 2
-            or self.amount != self.amount.quantize(CENT)
             or self.currency not in {"RUB", "USD", "EUR", "CNY"}
         ):
             raise Failure("Некорректная сумма, точность или валюта")
@@ -194,6 +200,7 @@ class Offer:
                 type(n) is not int or not 1 <= n <= 100_000_000
                 for n in (self.pack, self.minimum, self.step)
             )
+            or type(self.stock) is not int
             or not 0 <= self.stock <= 100_000_000
         ):
             raise Failure("Проверьте фасовку, остаток, минимум и кратность")
@@ -201,8 +208,10 @@ class Offer:
             not self.sku.strip()
             or not self.supplier
             or not self.name.strip()
+            or type(self.included) is not bool
+            or type(self.vat) is not int
             or not 0 <= self.vat <= 100
-            or self.order_min < 0
+            or not valid_amount(self.order_min)
         ):
             raise Failure("Проверьте артикул и условия поставщика")
         if self.price and (
@@ -216,7 +225,7 @@ class Offer:
         return packs * self.pack
 
     def required(self, quantity: int) -> int:
-        if quantity <= 0:
+        if type(quantity) is not int or quantity <= 0:
             raise Failure("Нет потребности")
         raw = max(self.minimum, (quantity + self.pack - 1) // self.pack)
         return (raw + self.step - 1) // self.step * self.step
@@ -258,9 +267,12 @@ class Policy:
 
     def __post_init__(self):
         if (
-            not 0 <= self.tolerance <= 100
-            or not 0 <= self.penalty <= 1000000
-            or self.penalty != self.penalty.quantize(CENT)
+            type(self.tolerance) is not int
+            or not 0 <= self.tolerance <= 100
+            or type(self.split) is not bool
+            or not valid_amount(self.penalty)
+            or self.penalty > 1000000
+            or type(self.seconds) not in (int, float)
             or not 0 < self.seconds <= 120
         ):
             raise Failure("Недопустимый допуск, штраф или время")
