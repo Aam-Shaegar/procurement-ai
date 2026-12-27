@@ -3,23 +3,39 @@ from datetime import date
 
 from procurement.domain.rules import exclusion, move
 from procurement.domain.types import Actor, Approval, Failure, Phase, Role
+from procurement.domain.verification import verify
 from procurement.service.ports import ApprovalCommand, Procurement, Snapshot, Transactions
 
 
 def releasable(store: Procurement, snapshot: Snapshot, scenario: str, today: date):
     request = snapshot.revision
-    result = store.scenario(request.id, request.number, scenario)
+    policy, result = store.scenario(request.id, request.number, scenario)
     if result.status not in {"optimal", "feasible", "current"} or result.uncovered or not result.rows:
         raise Failure("Нужна полная проверенная корзина", 409)
     lines = {line.code: line for line in request.lines}
     eligible = {
-        (pair.code, pair.offer.id)
+        (pair.code, pair.offer.id): pair
         for pair in store.for_snapshot(snapshot)
         if not exclusion(request, lines[pair.code], pair, today)
     }
-    if any((row.code, row.offer) not in eligible for row in result.rows):
+    keys = [(row.code, row.offer) for row in result.rows]
+    if len(set(keys)) != len(keys) or any(key not in eligible for key in keys):
         raise Failure("Условия изменились или срок цены истёк", 409)
-    return result
+    try:
+        checked = verify(
+            request,
+            tuple(eligible[key] for key in keys),
+            [row.packs for row in result.rows],
+            policy,
+            result.reasons,
+            result.status,
+            result.bound,
+        )
+    except Failure as error:
+        raise Failure("Корзина не прошла повторную проверку", 409, reason=str(error)) from error
+    if checked != result:
+        raise Failure("Корзина не прошла повторную проверку", 409)
+    return checked
 
 
 @dataclass(frozen=True)

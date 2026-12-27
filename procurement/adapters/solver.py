@@ -185,15 +185,33 @@ class IntegerCart:
         plan = [
             best[i] * pair.offer.step if best else 0 for i, pair in zip(pack_vars, pairs, strict=True)
         ]
+        if status == "feasible" and not any(plan):
+            status = "timeout"
         if status == "timeout" and not policy.split and len(revision.lines) == 1:
             line = revision.lines[0]
             alternatives: list[Decimal] = []
-            for i, pair in enumerate(pairs):
+            ordered = sorted(
+                enumerate(pairs),
+                key=lambda p: (
+                    revision.suppliers.index(p[1].offer.supplier),
+                    p[1].offer.sku,
+                    p[1].offer.id,
+                ),
+            )
+            maximum = line.quantity * (100 + policy.tolerance) // 100
+            for i, pair in ordered:
                 offer = pair.offer
-                n = offer.required(line.quantity)
-                excess = offer.pieces(n) - line.quantity
-                if n > offer.stock or excess * 100 > policy.tolerance * line.quantity:
+                first = offer.required(line.quantity) // offer.step
+                last = min(offer.stock, maximum // offer.pack) // offer.step
+                if first > last:
                     continue
+                while first < last:
+                    middle = (first + last) // 2
+                    if offer.cost(middle * offer.step).amount < offer.order_min:
+                        first = middle + 1
+                    else:
+                        last = middle
+                n = first * offer.step
                 goods_cost = offer.cost(n).amount
                 price_with_delivery = goods_cost + (
                     offer.freight.amount if offer.freight else Decimal(0)
@@ -206,6 +224,7 @@ class IntegerCart:
                     continue
                 if not alternatives:
                     plan[i] = n
+                excess = offer.pieces(n) - line.quantity
                 alternatives.append(price_with_delivery + excess * policy.penalty)
             if alternatives:
                 status = "feasible"

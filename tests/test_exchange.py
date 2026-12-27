@@ -151,7 +151,7 @@ def test_file_orders_and_untrusted_cells(db, tenant, imports):
     exchange.confirm_file(buyer, doc)
     assert exchange.confirm_file(buyer, doc)["state"] == "received"
     with db.transaction(buyer.org) as store:
-        row = store.scenario("17", version, "S8").rows[0]
+        row = store.scenario("17", version, "S8")[1].rows[0]
     malicious = replace(row, sku="=1+1")
     raw = WorkbookExport().generate("17", version, "S8", (malicious,))
     cell = load_workbook(BytesIO(raw)).active["F2"]

@@ -1,7 +1,9 @@
+import os
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from procurement.adapters.ranking import RemoteRanker, relevance
@@ -56,9 +58,9 @@ def calculated(db, tenant, imports):
         assert queue.run(buyer.org, TODAY)
         assert queue.report(buyer, key)["state"] == "done"
     with db.transaction(buyer.org) as store:
-        assert store.scenario("17", version, "S8").total.amount == 10000
-        assert store.scenario("17", version, "S9").total.amount == 10800
-        assert len(store.scenario("17", version, "S8").reasons) == 2
+        assert store.scenario("17", version, "S8")[1].total.amount == 10000
+        assert store.scenario("17", version, "S9")[1].total.amount == 10800
+        assert len(store.scenario("17", version, "S8")[1].reasons) == 2
     RequestsService(db).submit(buyer, "17", version, "S8", "Экономия 800", TODAY)
     approval = ApprovalCommand("17", version, "S8", "Подтверждаю", True)
     ApproveScenario(db).execute(manager, approval, TODAY)
@@ -79,3 +81,29 @@ def test_compare():
     assert compare(Decimal(100), observations)["status"] == "typical"
     assert compare(Decimal(200), observations)["sources"] == ["0", "1", "2"]
     assert compare(Decimal(200), observations[:2])["status"] == "insufficient"
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("{total,amount}", "1.00"), ("{rows,0,delivery}", "20.00"), ("{rows,0,sku}", "другой")],
+)
+def test_export_recomputes_order_before_release(db, tenant, imports, field, value):
+    from procurement.adapters.spreadsheet import WorkbookExport
+    from procurement.service.exchange import Exchange
+
+    buyer, _, version = calculated(db, tenant, imports)
+    with psycopg.connect(os.environ["TEST_ADMIN_DSN"]) as repair:
+        assert repair.info.dbname.endswith("_test")
+        assert (
+            repair.execute(
+                "UPDATE scenarios SET body=jsonb_set(body,%s::text[],to_jsonb(%s::text)) WHERE org=%s AND id='S8'",
+                (field, value, buyer.org),
+            ).rowcount
+            == 1
+        )
+    with pytest.raises(Failure, match="повторную проверку") as error:
+        Exchange(db, WorkbookExport()).export(buyer, "17", version, "S8", "E1", TODAY)
+    assert error.value.status == 409
+    with db.transaction(buyer.org) as store:
+        assert store.head("17")["phase"] == "approved"
+        assert not store.list_drafts("17")

@@ -157,3 +157,18 @@ def test_supplier_count_then_cost():
     assert solve(choices, request=request).total.amount == 16000
     fewer = solve(choices, Policy(objective="suppliers"), request)
     assert fewer.total.amount == 18000 and len({row.supplier for row in fewer.rows}) == 1
+
+
+def test_timeout_bound_respects_supplier_minimum_and_priority():
+    policy = Policy(seconds=1e-10)
+    result = solve(pairs(B, A), policy)
+    assert (result.rows[0].supplier, result.bound, result.gap) == ("А", 10000, 800)
+    smaller = replace(B, pack=100, price=Money(D("650")), order_min=D(8450))
+    flexible = replace(policy, tolerance=10)
+    result = solve(pairs(A, smaller), flexible)
+    assert result.bound == 8450 and result.gap == 2350
+    best = solve(pairs(A, smaller), replace(flexible, seconds=10))
+    assert best.rows[0].packs == 13 and result.bound <= best.total.amount
+    capped = replace(REQUEST, budget=Money(D(8500)))
+    result = solve(pairs(A, smaller), flexible, capped)
+    assert result.rows[0].packs == 13 and result.total == Money(D(8450))

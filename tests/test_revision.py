@@ -89,6 +89,6 @@ def test_pr07_exact_versions_price_change_and_new_approval(db, tenant, imports):
         assert approvals.execute(manager, current, TODAY) == Phase.APPROVED
     with db.transaction(manager.org) as store:
         assert store.one("SELECT count(*) n FROM decisions WHERE phase='approved'")["n"] == 1
-        assert store.scenario("17", 4, "S4").total.amount == 10800
-        assert store.scenario("17", 5, "S5").total.amount == 11550
+        assert store.scenario("17", 4, "S4")[1].total.amount == 10800
+        assert store.scenario("17", 5, "S5")[1].total.amount == 11550
     assert not exchange.pending(bridge)

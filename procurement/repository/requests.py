@@ -15,6 +15,7 @@ from procurement.domain.types import (
     Offer,
     Pair,
     Phase,
+    Policy,
     Revision,
     Scenario,
     Verdict,
@@ -25,6 +26,7 @@ from procurement.service.ports import Calculation, Snapshot
 LINES = TypeAdapter(Line)
 OFFERS = TypeAdapter(Offer)
 RESULT = TypeAdapter(Scenario)
+POLICY = TypeAdapter(Policy)
 
 
 class Requests(Base):
@@ -205,13 +207,12 @@ class Requests(Base):
             {"scenario": command.key, "revision": command.revision, "status": result.status},
         )
 
-    def scenario(self, request_id: str, revision: int, key: str) -> Scenario:
-        return RESULT.validate_python(
-            self.one(
-                "SELECT body FROM scenarios WHERE request_id=%s AND revision=%s AND id=%s",
-                (request_id, revision, key),
-            )["body"]
+    def scenario(self, request_id: str, revision: int, key: str) -> tuple[Policy, Scenario]:
+        row = self.one(
+            "SELECT policy,body FROM scenarios WHERE request_id=%s AND revision=%s AND id=%s",
+            (request_id, revision, key),
         )
+        return POLICY.validate_python(row["policy"]), RESULT.validate_python(row["body"])
 
     def save(self, actor: Actor, request_id: str, decision: Approval, phase: Phase) -> None:
         self.db.execute(

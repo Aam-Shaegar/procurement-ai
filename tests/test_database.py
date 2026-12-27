@@ -77,7 +77,7 @@ def test_version_and_outbox(db, tenant):
         store.db.execute("UPDATE requests SET phase='review'")
         store.save_scenario(buyer, command, result)
         store.save_scenario(buyer, command, result)
-        assert store.scenario("17", 1, "S8") == result
+        assert store.scenario("17", 1, "S8") == (command.policy, result)
         assert store.load_revision("17", 1).phase == Phase.READY
         assert store.one("SELECT count(*) n FROM outbox")["n"] == 2
     RequestsService(db).quantity(buyer, "17", 1, "M8", 99)

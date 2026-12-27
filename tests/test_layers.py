@@ -113,9 +113,10 @@ class Memory:
     def save_scenario(self, actor, command, result, *, attempt=None):
         assert self.active
         self.result = result
+        self.policy = command.policy
 
     def scenario(self, request_id, revision, key):
-        return self.result
+        return self.policy, self.result
 
     def save(self, actor, request_id, decision, phase):
         self.saves += 1
