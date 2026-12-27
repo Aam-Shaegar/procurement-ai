@@ -29,6 +29,7 @@ from procurement.service.approval import ApproveScenario
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
 from procurement.service.carts import CalculateCart
+from procurement.service.enrollment import Enrollment
 from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
 from procurement.service.operations import Operations
@@ -40,8 +41,10 @@ from procurement.transport.api import Services, router
 
 def assemble(database, objects, ranker, secret: str, trial: Trial | None = None) -> Services:
     zone = ZoneInfo(os.getenv("APP_ZONE", "Europe/Moscow"))
+    passwords = Passwords(secret)
     return Services(
-        Access(database, Passwords(secret)),
+        Access(database, passwords),
+        Enrollment(database, passwords),
         Cabinet(database),
         RequestsService(database),
         Imports(database, objects, SheetReader()),

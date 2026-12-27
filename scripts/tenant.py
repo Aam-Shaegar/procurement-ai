@@ -15,6 +15,7 @@ from scripts.archive import new_folder, tables, validate_file
 from scripts.recovery import reconcile
 
 ORDER = (
+    "enrollments",
     "access_windows",
     "sessions",
     "connectors",
@@ -47,7 +48,7 @@ ORDER = (
     "warehouses",
     "organizations",
 )
-SKIP = {"sessions", "access_windows", "connectors", "outbox"}
+SKIP = {"sessions", "access_windows", "connectors", "outbox", "enrollments"}
 
 
 @contextmanager
@@ -84,6 +85,7 @@ def access(conn, org: str, enabled: bool, ticket: str, external: list[dict] | No
     conn.execute("UPDATE members SET epoch=epoch+1 WHERE org=%s", (org,))
     conn.execute("DELETE FROM sessions WHERE org=%s", (org,))
     conn.execute("DELETE FROM connectors WHERE org=%s", (org,))
+    conn.execute("DELETE FROM enrollments WHERE org=%s", (org,))
     event = conn.execute(
         "INSERT INTO events(org,actor,kind,subject,details) VALUES(%s,current_user,%s,%s,jsonb_build_object('ticket',%s::text)) RETURNING id",
         (org, "resumed" if enabled else "suspended", org, ticket),

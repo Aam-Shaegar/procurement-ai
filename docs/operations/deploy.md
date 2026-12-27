@@ -44,6 +44,7 @@ done
 | Файл | Строковые ключи |
 | --- | --- |
 | migration | MIGRATION_URL |
+| onboard | DATABASE_URL, APP_ZONE для одноразового [подключения компании](tenants.md) |
 | api | DATABASE_URL, APP_ZONE, S3_ENDPOINT, S3_BUCKET, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, MFA_KEY, по необходимости ML_URL и ML_TOKEN |
 | worker | DATABASE_URL, APP_ZONE, S3_ENDPOINT, S3_BUCKET, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, WORKER_ORGS через запятую |
 | inference | MODEL_PATH внутри контейнера, MODEL_SHA256, ML_TOKEN |

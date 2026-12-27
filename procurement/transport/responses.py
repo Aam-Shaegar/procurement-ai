@@ -248,8 +248,25 @@ class Profile(TypedDict):
 
 class Settings(TypedDict):
     organization: dict
+    invitations: NotRequired[list[dict]]
     members: list[dict]
     warehouses: list[Warehouse]
+
+
+class Invitation(TypedDict):
+    code: str
+    expires: datetime
+
+
+class Connection(TypedDict):
+    org: str
+    login: str
+    company: bool
+    roles: list[str]
+    expires: datetime
+    proof: str
+    uri: str
+    seed: str
 
 
 class Inbox(TypedDict):

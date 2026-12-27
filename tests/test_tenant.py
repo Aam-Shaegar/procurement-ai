@@ -59,7 +59,9 @@ def test_private_exit(db, tenant, imports, tmp_path, monkeypatch):
     objects = imports.objects
     with maintenance(dsn, org, require_suspended=True) as conn:
         report = export(conn, objects, org, path)
-        assert not {"sessions", "connectors", "access_windows"}.intersection(report["tables"])
+        assert not {"sessions", "connectors", "access_windows", "enrollments"}.intersection(
+            report["tables"]
+        )
         data = (path / "members.jsonl").read_text()
         assert "password_hash" not in data and "second_factor" not in data and other.org not in data
         assert report["tables"]["receipts"][0] == 1

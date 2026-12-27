@@ -32,6 +32,8 @@ def isolation(db: str, objects: S3, manifest: dict, confirmation: str):
 
 def pause(conn):
     totals = {}
+    if conn.execute("SELECT to_regclass('public.enrollments')").fetchone()[0]:
+        totals["enrollments"] = conn.execute("DELETE FROM enrollments").rowcount
     for table, command in [
         ("sessions", "DELETE FROM sessions"),
         ("connectors", "DELETE FROM connectors"),

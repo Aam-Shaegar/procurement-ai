@@ -60,6 +60,9 @@ class Access:
             or Role.OWNER not in owner.roles
             or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", owner.org)
             or not 14 <= len(password) <= 256
+            or not password.strip()
+            or not re.fullmatch(r"[\w.:-]{1,96}", owner.user)
+            or owner.user in {".", ".."}
         ):
             raise Failure("Проверьте код организации, роль и длину пароля")
         hashed, encrypted, seed = self.passwords.issue(password)
@@ -71,7 +74,12 @@ class Access:
     def invite(self, owner: Actor, member: Actor, password: str, enabled: bool = True) -> str:
         owner.require(Role.OWNER, privileged=True)
         member.check_roles()
-        if member.org != owner.org or not member.roles or not 14 <= len(password) <= 256:
+        if (
+            member.org != owner.org
+            or not member.roles
+            or not 14 <= len(password) <= 256
+            or not password.strip()
+        ):
             raise Failure("Пароль от 14 знаков, нужны организация и роли")
         hashed, encrypted, seed = self.passwords.issue(password)
         with self.database.transaction(owner.org) as store:
@@ -81,7 +89,7 @@ class Access:
 
     def rotate(self, owner: Actor, login: str, password: str) -> str:
         owner.require(Role.OWNER, privileged=True)
-        if login == owner.user or not 14 <= len(password) <= 256:
+        if login == owner.user or not 14 <= len(password) <= 256 or not password.strip():
             raise Failure("Укажите другого участника и новый пароль от 14 до 256 знаков", 403)
         hashed, encrypted, seed = self.passwords.issue(password)
         with self.database.transaction(owner.org) as store:

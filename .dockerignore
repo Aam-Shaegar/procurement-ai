@@ -13,6 +13,7 @@
 !web/tsconfig.json
 !web/vite.config.ts
 !web/notices.mjs
+!web/QR-LICENSE.txt
 !examples/
 !examples/*.csv
 !scripts/

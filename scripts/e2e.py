@@ -22,6 +22,7 @@ def run() -> None:
     migrate(os.environ["TEST_ADMIN_DSN"])
     with tempfile.TemporaryDirectory() as work:
         org = "test" + uuid4().hex[:12]
+        company = "new" + uuid4().hex[:12]
         file = str(Path(work) / "users.json")
         port = os.getenv("E2E_PORT", "18766")
         url = "http://127.0.0.1:" + port
@@ -29,12 +30,20 @@ def run() -> None:
             **os.environ,
             "DATABASE_URL": os.environ["TEST_DSN"],
             "APP_ENV": "test",
-            "WORKER_ORGS": org,
+            "WORKER_ORGS": org + "," + company,
             "E2E_USERS": file,
             "E2E_AUDIT": str(Path(work, "checked")),
             "E2E_URL": url,
             "MFA_KEY": Fernet.generate_key().decode(),
         }
+        code = subprocess.check_output(
+            [sys.executable, "-m", "procurement.onboard", "--org", company, "--login", "director"],
+            env=env,
+            text=True,
+        ).strip()
+        welcome = Path(work, "invite")
+        welcome.write_text(code)
+        env["E2E_INVITE"] = str(welcome)
         subprocess.run(
             [sys.executable, "-m", "scripts.demo", "--org", org, "--out", file, "--previous"],
             check=True,

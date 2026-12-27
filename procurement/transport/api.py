@@ -16,6 +16,7 @@ from procurement.domain.types import Actor, Failure, Money, Receipt, Revision, R
 from procurement.service.access import Access
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
+from procurement.service.enrollment import CompanyInput, Enrollment
 from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
 from procurement.service.operations import Operations
@@ -93,12 +94,36 @@ class Member(Input):
     category: Literal["fasteners", "none"] = "fasteners"
     enabled: bool = Field(True, strict=True)
 
+    @field_validator("login")
+    @classmethod
+    def accessible_login(cls, login: str) -> str:
+        if login in {".", ".."}:
+            raise ValueError("Логин не может быть точкой или двумя точками")
+        return login
+
     def member(self, org: str) -> Actor:
         return Actor(org, self.login, self.roles, self.limit, self.category)
 
 
 class NewPassword(Input):
     password: SecretStr = Field(min_length=14, max_length=256)
+
+
+class EnrollmentCode(Input):
+    code: SecretStr = Field(min_length=1, max_length=108)
+
+
+class InitialCompany(Input):
+    name: Short
+    warehouse: Short
+    division: Short
+    purchase: bool = Field(False, strict=True)
+
+
+class Complete(EnrollmentCode, NewPassword):
+    proof: SecretStr = Field(min_length=1, max_length=1024)
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+    company: InitialCompany | None = None
 
 
 class Invite(Member, NewPassword):
@@ -207,6 +232,7 @@ class Submit(Version):
 @dataclass(frozen=True)
 class Services:
     access: Access
+    enrollment: Enrollment
     cabinet: Cabinet
     requests: RequestsService
     imports: Imports
@@ -237,6 +263,43 @@ def router(services: Services, secure: bool) -> APIRouter:
     principal = session_check(services.access)
     Signed = Annotated[Actor, Depends(principal)]
 
+    def authenticated(token: str):
+        out = response({"authenticated": True}, 201)
+        out.set_cookie(
+            COOKIE, token, max_age=28800, secure=secure, httponly=True, samesite="strict", path="/"
+        )
+        return out
+
+    @api.post("/enrollments/prepare", response_model=view.Connection, openapi_extra=CHANGE)
+    def prepare(data: EnrollmentCode):
+        return response(services.enrollment.prepare(data.code.get_secret_value()))
+
+    @api.post(
+        "/enrollments/complete", status_code=201, response_model=dict[str, bool], openapi_extra=CHANGE
+    )
+    def complete(data: Complete):
+        token = services.enrollment.complete(
+            data.code.get_secret_value(),
+            data.proof.get_secret_value(),
+            data.password.get_secret_value(),
+            data.otp,
+            CompanyInput(**data.company.model_dump()) if data.company else None,
+        )
+        return authenticated(token)
+
+    @api.post(
+        "/settings/invitations", status_code=201, response_model=view.Invitation, openapi_extra=CHANGE
+    )
+    def offer_access(data: Member, actor: Signed):
+        if not data.enabled:
+            raise Failure("Для приглашения разрешите вход")
+        return response(services.enrollment.invite(actor, data.member(actor.org)), 201)
+
+    @api.delete("/settings/invitations/{login}", status_code=204, openapi_extra=CHANGE)
+    def withdraw(login: Key, actor: Signed):
+        services.enrollment.withdraw(actor, login)
+        return Response(status_code=204)
+
     @api.post("/sessions", status_code=201, response_model=dict[str, bool], openapi_extra=CHANGE)
     def login(data: Login, request: Request):
         token = services.access.login(
@@ -246,11 +309,7 @@ def router(services: Services, secure: bool) -> APIRouter:
             data.otp,
             request.client.host if request.client else "local",
         )
-        out = response({"authenticated": True}, 201)
-        out.set_cookie(
-            COOKIE, token, max_age=28800, secure=secure, httponly=True, samesite="strict", path="/"
-        )
-        return out
+        return authenticated(token)
 
     @api.delete("/sessions", status_code=204, openapi_extra=CHANGE)
     def logout(request: Request):

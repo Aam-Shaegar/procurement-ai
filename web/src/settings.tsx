@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { Empty, Loading, Modal } from "./common";
 import { Diagnostics, type Health } from "./operations";
+import { OneTimeCode, type Invitation } from "./enrollment";
 
 type Member = {
   login: string;
@@ -22,6 +23,7 @@ type Member = {
 type Settings = {
   organization: { name: string; separate: boolean; quota: number };
   members: Member[];
+  invitations: (Member & { expires: string; issuer: string })[];
   warehouses: Warehouse[];
 };
 export function Admin() {
@@ -29,6 +31,8 @@ export function Admin() {
   const [error, setError] = useState("");
   const [seed, saveSeed] = useState("");
   const [token, saveToken] = useState("");
+  const [invitation, created] = useState<Invitation>();
+  const [inviting, offer] = useState(false);
   const [rotate, confirmRotation] = useState(false);
   const [reset, showReset] = useState(false);
   const issue = async (login: string) => {
@@ -54,6 +58,32 @@ export function Admin() {
     api<Settings>("/settings")
       .then(setData)
       .catch((e) => setError(e.message));
+  const invite = async (body: unknown) => {
+    working(true);
+    setError("");
+    try {
+      created(await api<Invitation>("/settings/invitations", "POST", body));
+      edit(undefined);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      working(false);
+    }
+  };
+  const withdraw = async (login: string) => {
+    if (!confirm("Отозвать приглашение для " + login + "?")) return;
+    working(true);
+    setError("");
+    try {
+      await api("/settings/invitations/" + encodeURIComponent(login), "DELETE");
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      working(false);
+    }
+  };
   useEffect(() => {
     load();
   }, []);
@@ -86,25 +116,47 @@ export function Admin() {
               <h2>Пользователи</h2>
               <button
                 className="primary"
-                onClick={() =>
+                onClick={() => {
+                  setError("");
+                  offer(true);
+                  showReset(false);
                   edit({
                     login: "",
                     roles: ["buyer"],
                     max_amount: "0",
                     category: "fasteners",
                     enabled: true,
-                  })
-                }
+                  });
+                }}
               >
                 <Plus />
-                Добавить
+                Пригласить
               </button>
             </div>
+            <p className="muted">
+              Сотрудник задаёт свой пароль и подключает второй фактор при первом
+              входе. Приглашение действует сутки.
+            </p>
+            {data.invitations.map((i) => (
+              <div key={i.login} className="between pending-member">
+                <span>
+                  <b>{i.login}</b> ·{" "}
+                  {i.roles.map((r) => roleName[r]).join(", ")}
+                  <br />
+                  <small>Ожидает активации до {when(i.expires)}</small>
+                </span>
+                <button disabled={busy} onClick={() => withdraw(i.login)}>
+                  Отозвать
+                </button>
+              </div>
+            ))}
             {data.members.map((member) => (
               <button
                 key={member.login}
                 className="history"
                 onClick={() => {
+                  offer(false);
+                  setError("");
                   confirmRotation(false);
                   showReset(false);
                   edit(member);
@@ -184,7 +236,10 @@ export function Admin() {
       )}
       {user && (
         <Modal
-          title={user.login || "Новый пользователь"}
+          title={
+            user.login ||
+            (inviting ? "Пригласить сотрудника" : "Новый пользователь")
+          }
           close={() => {
             edit(undefined);
             showReset(false);
@@ -247,6 +302,15 @@ export function Admin() {
               onSubmit={(e) => {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
+                if (inviting) {
+                  invite({
+                    login: f.get("login"),
+                    roles: f.getAll("roles"),
+                    limit: f.get("limit"),
+                    category: f.get("category"),
+                  });
+                  return;
+                }
                 save(
                   "/settings/members",
                   {
@@ -293,7 +357,21 @@ export function Admin() {
                   readOnly={!!user.login}
                 />
               </label>
-              {!user.login && (
+              {!user.login && inviting && (
+                <p className="muted">
+                  Выберите права и передайте код сотруднику лично. Для
+                  технической учётной записи или настройки доступа вручную{" "}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => offer(false)}
+                  >
+                    перейдите к прямому созданию
+                  </button>
+                  .
+                </p>
+              )}
+              {!user.login && !inviting && (
                 <label>
                   Пароль от 14 знаков
                   <input
@@ -321,17 +399,19 @@ export function Admin() {
                 Для аналитика, поддержки и коннектора выберите ровно одну роль.
               </small>
               <div className="formgrid">
-                {(Object.keys(roleName) as Role[]).map((r) => (
-                  <label key={r} className="check">
-                    <input
-                      type="checkbox"
-                      name="roles"
-                      value={r}
-                      defaultChecked={user.roles.includes(r)}
-                    />
-                    {roleName[r]}
-                  </label>
-                ))}
+                {(Object.keys(roleName) as Role[])
+                  .filter((r) => !inviting || r !== "connector")
+                  .map((r) => (
+                    <label key={r} className="check">
+                      <input
+                        type="checkbox"
+                        name="roles"
+                        value={r}
+                        defaultChecked={user.roles.includes(r)}
+                      />
+                      {roleName[r]}
+                    </label>
+                  ))}
               </div>
               <label>
                 Лимит согласования, ₽
@@ -351,20 +431,25 @@ export function Admin() {
                   <option value="none">Не разрешена</option>
                 </select>
               </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  name="enabled"
-                  defaultChecked={user.enabled}
-                />
-                Вход разрешён
-              </label>
+              {!inviting && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    name="enabled"
+                    defaultChecked={user.enabled}
+                  />
+                  Вход разрешён
+                </label>
+              )}
               <button disabled={busy} className="primary">
-                Сохранить права
+                {inviting ? "Создать приглашение" : "Сохранить права"}
               </button>
             </form>
           )}
         </Modal>
+      )}
+      {invitation && (
+        <OneTimeCode invite={invitation} close={() => created(undefined)} />
       )}
       {token && (
         <Modal title="Доступ коннектора" close={() => saveToken("")}>

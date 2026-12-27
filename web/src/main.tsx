@@ -53,6 +53,7 @@ import {
   SummaryCards,
 } from "./scenarios";
 import { Admin, Support } from "./settings";
+import { Enrollment } from "./enrollment";
 import "./style.css";
 
 function Login({
@@ -63,6 +64,7 @@ function Login({
   message: string;
 }) {
   const [error, fail] = useState(message);
+  const [activation, activate] = useState(false);
   const [busy, setBusy] = useState(false);
   const signIn = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -85,7 +87,7 @@ function Login({
         <div>
           <div className="technical">
             <Boxes strokeWidth={0.75} />
-            <span>М8 × 40</span>
+            <span>Закупки · Снабжение</span>
           </div>
           <h1>
             Сверка прайсов
@@ -99,61 +101,76 @@ function Login({
         <small>Рабочее пространство снабжения</small>
       </section>
       <main>
-        <form className="stack" onSubmit={signIn}>
-          <div className="mobilebrand">
-            <Brand />
-          </div>
-          <div>
-            <h1>Вход в кабинет</h1>
-            <p className="muted">Используйте данные вашей организации</p>
-          </div>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          <label>
-            Организация
-            <input
-              name="org"
-              autoComplete="organization"
-              required
-              placeholder="Код организации"
-            />
-          </label>
-          <label>
-            Логин
-            <input name="login" required autoComplete="username" />
-          </label>
-          <label>
-            Пароль
-            <input
-              name="password"
-              type="password"
-              required
-              autoComplete="current-password"
-            />
-          </label>
-          <label>
-            Код из приложения
-            <input
-              name="otp"
-              placeholder="6 цифр"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              inputMode="numeric"
-              autoComplete="one-time-code"
-            />
-          </label>
-          <button disabled={busy} className="primary">
-            {busy ? "Проверяем…" : "Войти"}
-            <ArrowRight />
-          </button>
-          <small>
-            <ShieldCheck /> Доступ по паролю и одноразовому коду
-          </small>
-        </form>
+        {activation ? (
+          <Enrollment logged={logged} back={() => activate(false)} />
+        ) : (
+          <form className="stack" onSubmit={signIn}>
+            <div className="mobilebrand">
+              <Brand />
+            </div>
+            <div>
+              <h1>Вход в кабинет</h1>
+              <p className="muted">Используйте данные вашей организации</p>
+            </div>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <label>
+              Организация
+              <input
+                name="org"
+                autoComplete="organization"
+                required
+                placeholder="Код организации"
+              />
+            </label>
+            <label>
+              Логин
+              <input name="login" required autoComplete="username" />
+            </label>
+            <label>
+              Пароль
+              <input
+                name="password"
+                type="password"
+                required
+                autoComplete="current-password"
+              />
+            </label>
+            <label>
+              Код из приложения
+              <input
+                name="otp"
+                placeholder="6 цифр"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                inputMode="numeric"
+                autoComplete="one-time-code"
+              />
+            </label>
+            <button disabled={busy} className="primary">
+              {busy ? "Проверяем…" : "Войти"}
+              <ArrowRight />
+            </button>
+            <small>
+              <ShieldCheck /> Доступ по паролю и одноразовому коду
+            </small>
+            <div className="join">
+              <span>Первый вход?</span>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => activate(true)}
+              >
+                Ввести приглашение
+                <ArrowRight />
+              </button>
+            </div>
+          </form>
+        )}
       </main>
     </div>
   );
@@ -164,7 +181,7 @@ function Queue({ user, go }: { user: Profile; go: Go }) {
   const [rows, setRows] = useState<(Head & Summary)[]>();
   const [create, newRequest] = useState(false);
   const [search, find] = useState("");
-  const key = user.actor.org + user.actor.user;
+  const key = JSON.stringify([user.actor.org, user.actor.user]);
   const [warehouse, place] = useState(
     localStorage.getItem(key + "warehouse") || "",
   );
@@ -449,9 +466,9 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
     "accountant",
   );
   const base: NavItem[] = read ? [["queue", "Заявки", LayoutList]] : [];
+  if (has(user, "owner")) base.push(["settings", "Настройки", Settings2]);
   if (has(user, "owner", "manager", "accountant", "analyst"))
     base.push(["analytics", "Аналитика", ChartColumnIncreasing]);
-  if (has(user, "owner")) base.push(["settings", "Настройки", Settings2]);
   if (has(user, "owner", "accountant"))
     base.push(["billing", "Тариф и расход", WalletCards]);
   if (has(user, "owner", "support"))
@@ -470,7 +487,7 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
       ]
     : [];
   const [, rawPage, rawId] = hash.split("/");
-  const id = rawId ? decodeURIComponent(rawId) : "";
+  const id = rawId && !/%(?![a-f0-9]{2})/i.test(rawId) ? safeId(rawId) : "";
   const page =
     ([...base, ...pages].some(([key]) => key === rawPage)
       ? rawPage
@@ -657,6 +674,15 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
   );
 }
 
+function safeId(rawId: string) {
+  try {
+    const id = decodeURIComponent(rawId);
+    return /^[\p{L}\p{N}_.:-]{1,96}$/u.test(id) ? id : "";
+  } catch {
+    return "";
+  }
+}
+
 function App() {
   const [user, setUser] = useState<Profile | null>();
   const [message, setMessage] = useState("");
@@ -689,7 +715,11 @@ function App() {
   return user === undefined ? (
     <Loading />
   ) : user ? (
-    <Dashboard user={user} logout={logout} />
+    <Dashboard
+      key={JSON.stringify([user.actor.org, user.actor.user])}
+      user={user}
+      logout={logout}
+    />
   ) : (
     <Login logged={me} message={message} />
   );

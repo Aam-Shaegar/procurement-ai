@@ -26,11 +26,13 @@ def run():
     assert {item["name"] for item in notices} >= {
         "@fontsource-variable/inter",
         "lucide-react",
+        "qrcode.react",
         "react-dom",
         "react",
         "scheduler",
     }
     assert len({item["name"] for item in notices}) == len(notices)
+    assert any("Project Nayuki" in item.get("bundled", "") for item in notices)
     assert all(item["version"] and item["identifier"] and item["text"].strip() for item in notices)
     assert request("/ready") == {"status": "ok"}
     org, login, password, otp = sys.stdin.read().strip().split()

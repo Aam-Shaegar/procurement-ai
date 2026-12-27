@@ -1,8 +1,95 @@
+from datetime import datetime
+
 from procurement.domain.types import Actor, Failure, Organization, Warehouse
 from procurement.repository.calculations import CalculationRepository
 
 
 class AccessRepository(CalculationRepository):
+    def lock_login(self, login: str) -> None:
+        self.db.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,212))",
+            (self.org + "/" + login,),
+        )
+
+    def authorize(self, member: Actor, issuer: Actor | None, hashed: str) -> datetime:
+        if member.org != self.org:
+            raise Failure("Укажите свою организацию", 403)
+        if issuer is None:
+            self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,211))", (self.org,))
+            if self.db.execute("SELECT org FROM organizations").fetchone():
+                raise Failure("Организация уже существует", 409)
+            self.db.execute("DELETE FROM enrollments WHERE issuer IS NULL")
+        else:
+            self.lock_login(member.user)
+            if self.db.execute("SELECT 1 FROM members WHERE login=%s", (member.user,)).fetchone():
+                raise Failure("Такой логин уже существует", 409)
+            self.db.execute("DELETE FROM enrollments WHERE expires<=clock_timestamp()")
+        row = self.db.execute(
+            """INSERT INTO enrollments(login,digest,issuer,issuer_epoch,roles,max_amount,category,expires)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+make_interval(mins=>%s))
+            ON CONFLICT DO NOTHING RETURNING expires""",
+            (
+                member.user,
+                hashed,
+                issuer.user if issuer else None,
+                issuer.epoch if issuer else None,
+                sorted(member.roles),
+                member.limit,
+                member.category,
+                1440 if issuer else 30,
+            ),
+        ).fetchone()
+        if not row:
+            raise Failure("Для этого логина уже есть приглашение. Отзовите его перед заменой", 409)
+        if issuer:
+            self.event(
+                issuer.user,
+                "invited",
+                member.user,
+                {
+                    "roles": sorted(member.roles),
+                    "category": member.category,
+                    "limit": str(member.limit),
+                },
+            )
+        return row["expires"]
+
+    def enrollment(self, hashed: str) -> dict:
+        row = self.db.execute(
+            """SELECT login,issuer,issuer_epoch,roles,max_amount,category,expires
+         FROM enrollments WHERE digest=%s AND expires>clock_timestamp()""",
+            (hashed,),
+        ).fetchone()
+        if not row:
+            raise Failure("Проверьте приглашение или запросите новое", 403)
+        if row["issuer"]:
+            issuer = self.actor(row["issuer"])
+            if issuer.epoch != row["issuer_epoch"] or "owner" not in issuer.roles:
+                raise Failure("Проверьте приглашение или запросите новое", 403)
+            self.lock_login(row["login"])
+        else:
+            self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,211))", (self.org,))
+        if not self.db.execute(
+            "SELECT 1 FROM enrollments WHERE digest=%s AND expires>clock_timestamp() FOR UPDATE",
+            (hashed,),
+        ).fetchone():
+            raise Failure("Проверьте приглашение или запросите новое", 403)
+        return row
+
+    def consume(self, hashed: str) -> None:
+        if not self.db.execute(
+            "DELETE FROM enrollments WHERE digest=%s AND expires>clock_timestamp()", (hashed,)
+        ).rowcount:
+            raise Failure("Приглашение истекло", 403)
+
+    def withdraw(self, actor: Actor, login: str) -> None:
+        result = self.db.execute(
+            "DELETE FROM enrollments WHERE login=%s AND issuer IS NOT NULL", (login,)
+        )
+        if not result.rowcount:
+            raise Failure("Приглашение уже использовано или отозвано", 409)
+        self.event(actor.user, "invitation_revoked", login, {})
+
     def allow(self, key: str, limit: int) -> bool:
         row = self.one(
             """INSERT INTO access_windows(subject,minute_slot,hits) VALUES(%s,floor(extract(epoch from now())/60),1)
@@ -12,12 +99,14 @@ class AccessRepository(CalculationRepository):
         return row["hits"] <= limit
 
     def bootstrap(self, organization: Organization, warehouse: Warehouse) -> None:
+        self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,211))", (self.org,))
         result = self.db.execute(
             "INSERT INTO organizations(name,separate,quota) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
             (organization.name, organization.separate, organization.quota),
         )
         if not result.rowcount:
             raise Failure("Организация уже существует", 409)
+        self.db.execute("DELETE FROM enrollments WHERE issuer IS NULL")
         self.add_warehouse(warehouse, "bootstrap")
 
     def add_warehouse(self, warehouse: Warehouse, by: str) -> None:
@@ -39,6 +128,8 @@ class AccessRepository(CalculationRepository):
     def add_member(
         self, member: Actor, password_hash: str, encrypted: str, by: str, enabled: bool = True
     ) -> None:
+        self.lock_login(member.user)
+        self.db.execute("DELETE FROM enrollments WHERE login=%s", (member.user,))
         result = self.db.execute(
             "INSERT INTO members(login,roles,max_amount,category,password_hash,second_factor,enabled) VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             (
@@ -68,6 +159,7 @@ class AccessRepository(CalculationRepository):
     def revoke(self, login: str) -> None:
         self.db.execute("DELETE FROM sessions WHERE login=%s", (login,))
         self.db.execute("DELETE FROM connectors WHERE login=%s", (login,))
+        self.db.execute("DELETE FROM enrollments WHERE issuer=%s", (login,))
 
     def credentials(self, login: str) -> dict | None:
         return self.db.execute(
@@ -123,6 +215,10 @@ class AccessRepository(CalculationRepository):
 
     def settings(self) -> dict:
         return {
+            "invitations": self.db.execute(
+                """SELECT login,roles,category,max_amount,issuer,expires FROM enrollments
+                WHERE issuer IS NOT NULL AND expires>clock_timestamp() ORDER BY login"""
+            ).fetchall(),
             "organization": self.one("SELECT name,separate,quota FROM organizations"),
             "members": self.db.execute(
                 "SELECT login,roles,max_amount,category,enabled FROM members ORDER BY login"

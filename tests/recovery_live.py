@@ -64,7 +64,7 @@ def drill(tmp_path, imports, external: dict):
         result["comparison"] = 0
         with psycopg.connect(target) as conn:
             assert not conn.execute(
-                "SELECT 1 FROM sessions UNION ALL SELECT 1 FROM connectors UNION ALL SELECT 1 FROM organizations WHERE enabled"
+                "SELECT 1 FROM sessions UNION ALL SELECT 1 FROM connectors UNION ALL SELECT 1 FROM enrollments UNION ALL SELECT 1 FROM organizations WHERE enabled"
             ).fetchone()
             for org, records in external.items():
                 assert reconcile(conn, org, records) == {"matched": len(records)}

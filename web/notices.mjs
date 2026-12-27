@@ -8,9 +8,12 @@ const file = "dist/third-party.json";
 const font = "@fontsource-variable/inter";
 const directory = "node_modules/" + font;
 const meta = JSON.parse(read(directory + "/package.json"));
+const qrLicense = read("QR-LICENSE.txt");
 
 export function collect(modules) {
-  const notices = modules.filter((item) => item.name !== font);
+  const notices = modules
+    .filter((item) => item.name !== font)
+    .map((item) => ({ ...item }));
   notices.push({
     name: font,
     version: meta.version,
@@ -31,6 +34,14 @@ export function collect(modules) {
     assert(text?.trim(), name);
     assert.equal(text.trim(), read(path + "/LICENSE").trim(), name);
   }
+  const qr = notices.find((item) => item.name === "qrcode.react");
+  assert(
+    qr &&
+      qrLicense.includes("Copyright (c) Project Nayuki.") &&
+      qrLicense.includes("Permission is hereby granted"),
+  );
+  if ("bundled" in qr) assert.equal(qr.bundled, qrLicense);
+  qr.bundled = qrLicense;
   return notices.sort((a, b) =>
     a.name < b.name ? -1 : a.name === b.name ? 0 : 1,
   );
