@@ -107,6 +107,6 @@ def exclusion(request: Revision, line: Line, pair: Pair, today: date) -> str:
         return "Нет цены"
     if request.currency != offer.price.currency:
         return "Валюта не совпадает"
-    if offer.stock < offer.minimum:
-        return "Недостаточно упаковок"
+    if offer.stock < offer.required(1):
+        return "Недостаточно упаковок с учётом минимума и кратности"
     return ""

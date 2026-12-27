@@ -21,8 +21,9 @@ SUMMARY = """WITH latest AS (
 ), active AS (
  SELECT c.code,coalesce(l.verdict,c.verdict) AS verdict, o.body->'price'->>'amount' AS amount,
  (o.body->>'valid')::date < current_date AS expired,
- (o.body->>'arrival')::date<=%(due)s AS on_time,
- (o.body->>'stock')::int >= (o.body->>'minimum')::int AS in_stock,
+ current_date<=%(due)s AND (o.body->>'arrival')::date<=%(due)s AS on_time,
+ (o.body->>'stock')::int / (o.body->>'step')::int * (o.body->>'step')::int
+    >= (o.body->>'minimum')::int AS in_stock,
  o.body->'price'->>'currency' AS currency
  FROM candidates c JOIN offers o ON (o.org,o.id)=(c.org,c.offer)
  LEFT JOIN latest l ON (l.code,l.offer)=(c.code,c.offer)

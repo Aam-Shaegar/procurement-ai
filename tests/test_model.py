@@ -31,7 +31,12 @@ def test_model_requires_compatible_rules_and_exact_version(tmp_path):
     train(synthetic(30), tmp_path)
     path = tmp_path / "ranker.json"
     original = json.loads(path.read_bytes())
-    for fields in ({"rules": "obsolete"}, {"version": "rank-000000000000"}, {"bias": 0.1}):
+    for fields in (
+        {"rules": "fasteners-1"},
+        {"schema": "pairs-1"},
+        {"version": "rank-000000000000"},
+        {"bias": 0.1},
+    ):
         raw = json.dumps({**original, **fields}).encode()
         path.write_bytes(raw)
         with pytest.raises(ValueError):

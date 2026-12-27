@@ -107,3 +107,51 @@ def test_export_recomputes_order_before_release(db, tenant, imports, field, valu
     with db.transaction(buyer.org) as store:
         assert store.head("17")["phase"] == "approved"
         assert not store.list_drafts("17")
+
+
+@pytest.mark.parametrize(
+    "expired,stock,expected",
+    [(True, 20, "срок поставки"), (False, 5, "Недостаточно упаковок"), (False, 20, "")],
+)
+def test_summary_respects_admission_rules(db, tenant, imports, expired, stock, expected):
+    from datetime import date, timedelta
+
+    from procurement.domain.rules import exclusion
+    from procurement.service.cabinet import Cabinet
+    from tests.test_domain import LINE, REQUEST
+
+    buyer, _ = tenant
+    with db.transaction(buyer.org) as store:
+        store.db.execute("UPDATE members SET roles=ARRAY['buyer','expert'] WHERE login='buyer'")
+        expert = store.actor("buyer", True)
+        today: date = store.one("SELECT current_date AS today")["today"]
+    due = today - timedelta(days=1) if expired else today
+    request = replace(REQUEST, id="18", number=1, due=due)
+    RequestsService(db).create(expert, request, "Проверка допуска")
+    data = (
+        "Артикул;Название;Фасовка;Цена;Остаток;Минимум;Кратность\n"
+        f"A-88;Болт М8×40 8.8;100;750;{stock};5;3\n"
+    ).encode()
+    terms = replace(TERMS, arrival=due, valid=today)
+    command = file_command(imports, expert, data, name="conditions.csv", terms=terms)
+    imports.enqueue(expert, replace(command, request_id="18"))
+    assert ImportWorker(imports, SizeIndex).run(expert.org)
+    reviews = ReviewService(db, RemoteRanker("", ""), relevance)
+    (pair,) = reviews.match(expert, "18", 2, "M8")["pairs"]
+    decision = Review("M8", pair.offer.id, Verdict.EXACT, "Проверена спецификация")
+    version = reviews.review(expert, "18", 2, [decision])
+    cabinet = Cabinet(db)
+    summary = cabinet.workspace(expert, "18")["summary"]
+    assert summary["covered"] == int(not expected)
+    assert summary["remaining"] == int(bool(expected))
+    (card,) = cabinet.queue(expert, "", "", "Проверка допуска", 0)
+    assert card["covered"] == summary["covered"]
+    scope = "uncovered" if expected else "covered"
+    (row,) = cabinet.matrix(expert, "18", version, "", scope, "line", 0, 50)["rows"]
+    reason = exclusion(request, LINE, row["pairs"][0], today)
+    assert expected in reason if expected else not reason
+    plan = CalculateCart(db, IntegerCart()).execute(
+        expert, Calculation("18", version, Policy(), "conditions"), today
+    )
+    assert plan.uncovered == ({"M8": 1200} if expected else {})
+    assert bool(plan.rows) == (not expected)

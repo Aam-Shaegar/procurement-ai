@@ -4,7 +4,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Literal
 
-RULES = "fasteners-1"
+RULES = "fasteners-2"
 CENT = Decimal("0.01")
 
 

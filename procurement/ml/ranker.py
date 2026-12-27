@@ -11,7 +11,7 @@ import numpy as np
 from procurement.domain.normalize import normalized
 from procurement.domain.types import RULES
 
-FEATURE_VERSION = "pairs-1"
+FEATURE_VERSION = "pairs-2"
 FEATURES = (
     "sku",
     "lexical",
