@@ -1,3 +1,4 @@
+import os
 from contextlib import contextmanager
 from typing import Any
 
@@ -57,6 +58,7 @@ class Base:
 class Database[T: Base]:
     def __init__(self, dsn: str, repository: type[T], size: int = 8):
         self.repository = repository
+        self.zone = os.getenv("APP_ZONE", "Europe/Moscow")
         self.pool: ConnectionPool[Connection[dict[str, Any]]] = ConnectionPool(
             dsn,
             min_size=1,
@@ -83,7 +85,9 @@ class Database[T: Base]:
         if not org:
             raise Failure("Не указана организация", 403)
         with self.pool.connection() as conn, conn.transaction():
-            conn.execute("SELECT set_config('app.org',%s,true)", (org,))
+            conn.execute(
+                "SELECT set_config('app.org',%s,true), set_config('TimeZone',%s,true)", (org, self.zone)
+            )
             conn.execute("SET LOCAL lock_timeout='5s'")
             conn.execute("SET LOCAL statement_timeout='60s'")
             yield self.repository(conn, org)

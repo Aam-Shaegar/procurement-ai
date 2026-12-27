@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 
-async function login(page: Page, name: string) {
+async function login(page: Page, name: string, queue = true) {
   const key = process.env.E2E_USERS;
   if (!key) throw new Error("Запустите python -m scripts.e2e");
   await page.goto("/");
@@ -18,6 +18,7 @@ async function login(page: Page, name: string) {
   await page.getByLabel("Пароль").fill(password);
   await page.getByLabel("Код из приложения").fill(otp);
   await page.getByRole("button", { name: "Войти" }).click();
+  if (!queue) return;
   await expect(
     page.getByRole("heading", { name: "Заявки на закупку" }),
   ).toBeVisible();
@@ -121,6 +122,27 @@ test("PR-07 · два независимых сеанса и новая реви
   await finance.getByRole("button", { name: "Подтвердить номер" }).click();
   await expect(finance.getByText("Черновик подтверждён")).toBeVisible();
   await capture(finance, "export");
+  await finance.getByRole("button", { name: "Тариф и расход" }).click();
+  await expect(
+    finance.getByRole("heading", { name: "Последние импорты месяца" }),
+  ).toBeVisible();
+  await capture(finance, "billing");
+  await finance.getByRole("button", { name: /Уведомления/ }).click();
+  await expect(
+    finance.getByRole("dialog").getByText(/Корзина утверждена/),
+  ).toBeVisible();
+  await expect(
+    finance.getByRole("dialog").getByText(/Передача завершена/),
+  ).toBeVisible();
+  const marked = finance.waitForResponse(
+    (r) => r.url().includes("/v1/notices/") && r.request().method() === "POST",
+  );
+  await finance.getByRole("button", { name: "Прочитать все" }).click();
+  expect((await marked).ok()).toBeTruthy();
+  await expect(
+    finance.getByRole("button", { name: "Прочитать все" }),
+  ).toBeDisabled();
+  await finance.keyboard.press("Escape");
   await finance.close();
   await buyer
     .getByRole("navigation")
@@ -146,6 +168,24 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(buyer.getByLabel("Назначение колонки 4")).toHaveValue("price");
   await buyer.getByRole("button", { name: "Матрица цен" }).click();
   await expect(buyer.getByText("Идентично")).toBeVisible();
+  const support = await browser.newPage();
+  await login(support, "support", false);
+  await expect(
+    support.getByRole("heading", { name: "Состояние обмена" }),
+  ).toBeVisible();
+  await expect(support.getByText("Тариф и расход")).toHaveCount(0);
+  await expect(support.locator("body")).not.toContainText("₽");
+  await capture(support, "support");
+  await support.close();
+  const admin = await browser.newPage();
+  await login(admin, "admin", false);
+  await admin.getByRole("button", { name: /bridge/ }).click();
+  await admin.getByRole("button", { name: "Выпустить токен 1С" }).click();
+  await admin.getByRole("button", { name: "Подтвердить замену" }).click();
+  await expect(
+    admin.getByRole("heading", { name: "Доступ коннектора" }),
+  ).toBeVisible();
+  await admin.close();
   expect(failures).toEqual([]);
   await buyer.close();
   await lead.close();

@@ -17,6 +17,7 @@ from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
 from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
+from procurement.service.operations import Operations
 from procurement.service.ports import Approve
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import Review, ReviewService
@@ -120,6 +121,7 @@ class Services:
     calculations: Calculations
     approval: Approve
     exchange: Exchange
+    operations: Operations
     today: Callable[[], date]
 
 
@@ -166,6 +168,22 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.get("/me")
     def profile(actor: Signed):
         return response(services.cabinet.profile(actor))
+
+    @api.get("/billing")
+    def billing(actor: Signed):
+        return response(services.operations.billing(actor))
+
+    @api.get("/notices")
+    def inbox(actor: Signed):
+        return response(services.operations.inbox(actor))
+
+    @api.post("/notices/{through}")
+    def mark(actor: Signed, through: int):
+        return response(services.operations.inbox(actor, through))
+
+    @api.get("/health")
+    def health(actor: Signed):
+        return response(services.operations.health(actor))
 
     @api.get("/settings")
     def settings(actor: Signed):

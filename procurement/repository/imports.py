@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 
 from procurement.domain.imports import ImportCommand, Parsed
 from procurement.domain.types import RULES, Actor, Failure, Phase, Specification
+from procurement.repository.accounts import Accounts
 from procurement.repository.base import body
 from procurement.repository.requests import OFFERS, Requests
 from procurement.service.imports import Job
@@ -17,7 +18,7 @@ IMPORT = TypeAdapter(ImportCommand)
 SPEC = TypeAdapter(Specification)
 
 
-class ImportRepository(Requests):
+class ImportRepository(Requests, Accounts):
     def register_file(
         self, actor: Actor, digest: str, name: str, size: int, sheets: list[dict]
     ) -> dict:
@@ -160,10 +161,14 @@ class ImportRepository(Requests):
             )
 
     def fail_job(self, key: str, attempt: int, error: Failure) -> None:
-        self.db.execute(
-            "UPDATE jobs SET state='failed',updated=now(),result=%s WHERE id=%s AND attempt=%s AND state='running'",
+        row = self.db.execute(
+            "UPDATE jobs SET state='failed',updated=now(),result=%s WHERE id=%s AND attempt=%s AND state='running' RETURNING actor,request_id",
             (Jsonb({"message": str(error), "status": error.status, **error.details}), key, attempt),
-        )
+        ).fetchone()
+        if row:
+            self.event(
+                row["actor"], "job_failed", row["request_id"], {"job": key, "status": error.status}
+            )
 
     def complete_import(self, job: Job, current: Snapshot) -> None:
         row = self.one(
@@ -173,6 +178,7 @@ class ImportRepository(Requests):
         supplier = job.command.terms.supplier
         if current.batches.get(supplier) != row["payload"]["previous"]:
             raise Failure("Другой прайс поставщика уже заменил исходный", 409)
+        self.account_usage(job.id, job.actor, row["processed"], row["errors"])
         self.db.execute("SELECT pg_advisory_xact_lock(hashtext(tenant()),hashtext(%s))", (supplier,))
         old = self.template(supplier)
         headers = row["payload"]["headers"]

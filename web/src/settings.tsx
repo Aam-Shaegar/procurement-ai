@@ -10,6 +10,7 @@ import {
   type Warehouse,
 } from "./api";
 import { Empty, Loading, Modal } from "./common";
+import { Diagnostics, type Health } from "./operations";
 
 type Member = {
   login: string;
@@ -325,9 +326,14 @@ export function Admin() {
 export function Support() {
   const [rows, setRows] = useState<Job[]>();
   const [error, fail] = useState("");
+  const [diagnostics, stats] = useState<Health>();
   const load = () =>
-    api<Job[]>("/jobs")
-      .then(setRows)
+    Promise.all([api<Job[]>("/jobs"), api<Health>("/health")])
+      .then(([jobs, data]) => {
+        setRows(jobs);
+        stats(data);
+        fail("");
+      })
       .catch((e) => fail(e.message));
   useEffect(() => {
     load();
@@ -342,6 +348,7 @@ export function Support() {
         </button>
       </div>
       {error && <p className="error">{error}</p>}
+      {diagnostics && <Diagnostics d={diagnostics} />}
       <section className="card panel">
         {!rows ? (
           <Loading />

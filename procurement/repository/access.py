@@ -30,6 +30,9 @@ class AccessRepository(CalculationRepository):
         self.event(by, "warehouse", warehouse.id, {})
 
     def set_rules(self, separate: bool, quota: int, by: str) -> None:
+        active = self.plan(self.period())
+        if quota > active["quota"] and active["allowance"] is not None and quota > active["allowance"]:
+            raise Failure("Указанный лимит выше договора", 409)
         self.db.execute("UPDATE organizations SET separate=%s,quota=%s", (separate, quota))
         self.event(by, "rules_updated", self.org, {"separate": separate, "quota": quota})
 

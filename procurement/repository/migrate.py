@@ -18,6 +18,7 @@ IMMUTABLE = {
     "templates",
     "errors",
     "exports",
+    "usage_entries",
     "receipts",
 }
 
@@ -59,6 +60,8 @@ def migrate(dsn: str, through: int | None = None, role: str = "procurement_app")
                 if name in IMMUTABLE
                 else sql.SQL("SELECT,INSERT,UPDATE,DELETE")
             )
+            if name == "contracts":
+                grant = sql.SQL("SELECT")
             db.execute(sql.SQL("GRANT {} ON {} TO {}").format(grant, table, sql.Identifier(role)))
     return applied
 

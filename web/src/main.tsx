@@ -23,6 +23,7 @@ import {
   Settings2,
   ShieldCheck,
   Warehouse,
+  WalletCards,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -40,6 +41,7 @@ import {
   type Workspace,
 } from "./api";
 import { Brand, Empty, Loading, Metadata, Modal, State } from "./common";
+import { Billing, Notifications } from "./operations";
 import { FileForm, ImportCenter } from "./imports";
 import { Offers } from "./matrix";
 import {
@@ -446,6 +448,8 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
   );
   const base: NavItem[] = read ? [["queue", "Заявки", LayoutList]] : [];
   if (has(user, "owner")) base.push(["settings", "Настройки", Settings2]);
+  if (has(user, "owner", "accountant"))
+    base.push(["billing", "Тариф и расход", WalletCards]);
   if (has(user, "owner", "support"))
     base.push(["support", "Задания", PackageOpen]);
   const pages: NavItem[] = read
@@ -591,6 +595,7 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
           </div>
           <div className="actions">
             <span className="org">{user.name}</span>
+            {(read || has(user, "owner")) && <Notifications go={go} />}
             {isDetail && (
               <button
                 className="icon"
@@ -635,6 +640,7 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
             ) : (
               !error && <Loading />
             ))}
+          {page === "billing" && <Billing />}
           {page === "settings" && <Admin />}
           {page === "support" && <Support />}
           {page === "none" && (

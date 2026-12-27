@@ -1,15 +1,21 @@
 import logging
 import os
 import signal
+from datetime import datetime
 from threading import Event
+from zoneinfo import ZoneInfo
 
 from psycopg import Error
 from psycopg_pool import PoolTimeout
 
-from procurement.adapters.ranking import RemoteRanker
-from procurement.app import assemble, dependencies
-from procurement.service.imports import ImportWorker
+from procurement.adapters.files import SheetReader
+from procurement.adapters.solver import IntegerCart
+from procurement.app import dependencies
+from procurement.service.calculations import Calculations
+from procurement.service.carts import CalculateCart
+from procurement.service.imports import Imports, ImportWorker
 from procurement.service.matching import SizeIndex
+from procurement.service.operations import Operations
 
 
 def run() -> None:
@@ -18,8 +24,10 @@ def run() -> None:
         signal.signal(signum, lambda *_: stop.set())
     organizations = os.environ["WORKER_ORGS"].split(",")
     database, objects = dependencies()
-    services = assemble(database, objects, RemoteRanker("", ""), os.environ["MFA_KEY"])
-    worker = ImportWorker(services.imports, SizeIndex)
+    zone = ZoneInfo(os.getenv("APP_ZONE", "Europe/Moscow"))
+    notices = Operations(database)
+    worker = ImportWorker(Imports(database, objects, SheetReader()), SizeIndex)
+    calculations = Calculations(database, CalculateCart(database, IntegerCart()))
     database.open()
     try:
         while not stop.is_set():
@@ -27,7 +35,8 @@ def run() -> None:
             for org in organizations:
                 try:
                     active |= worker.run(org)
-                    active |= services.calculations.run(org, services.today())
+                    active |= calculations.run(org, datetime.now(zone).date())
+                    active |= notices.publish(org)
                 except (Error, PoolTimeout) as exc:
                     logging.error("База недоступна или транзакция отклонена, %s", type(exc).__name__)
                     stop.wait(3)

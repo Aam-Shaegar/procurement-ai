@@ -210,6 +210,22 @@ b {
   font-weight: 620;
 }
 small,
+.notice {
+  position: relative;
+}
+.notice span {
+  position: absolute;
+  right: -4px;
+  top: -3px;
+  background: #a54122;
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 20px;
+}
 .sample {
   max-width: 100%;
   overflow: auto;
