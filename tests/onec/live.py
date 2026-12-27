@@ -199,3 +199,13 @@ def test_platform_pr08(db, tenant, imports):
             assert documents[b["id"]][3:] == ["0", "4000", "Б"]
             assert all(d["state"] == "received" for d in exchange.status(accountant, "17"))
             print("Составной заказ", last, [doc[1:] for doc in documents.values()])
+            if os.getenv("DRILL_RECOVERY") == "1":
+                from tests.recovery_live import drill
+
+                external = {buyer.org: [], accountant.org: []}
+                for key, document in documents.items():
+                    org = buyer.org if key == original["id"] else accountant.org
+                    external[org].append(
+                        {"key": key, "number": document[1], "posted": document[3] == "1"}
+                    )
+                assert drill(root, imports, external)["comparison"] == 3

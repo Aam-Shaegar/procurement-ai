@@ -7,7 +7,7 @@ class OperationsRepository(ExchangeRepository):
     def distribute(self, groups: dict) -> bool:
         rows = self.db.execute(
             """WITH locked AS (
-            SELECT event FROM outbox WHERE sent IS NULL ORDER BY event FOR UPDATE SKIP LOCKED LIMIT 200
+            SELECT event FROM outbox WHERE sent IS NULL AND EXISTS (SELECT 1 FROM organizations WHERE enabled) ORDER BY event FOR UPDATE SKIP LOCKED LIMIT 200
         ), batch AS (
             UPDATE outbox SET sent=clock_timestamp() FROM locked WHERE outbox.event=locked.event RETURNING outbox.event
         ), recipients AS (

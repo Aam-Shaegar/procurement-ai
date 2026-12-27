@@ -79,7 +79,7 @@ class ImportRepository(Requests, Accounts):
 
     def claim(self, kind: str) -> dict | None:
         return self.db.execute(
-            """WITH picked AS (SELECT id FROM jobs WHERE kind=%s AND
+            """WITH picked AS (SELECT id FROM jobs WHERE kind=%s AND EXISTS (SELECT 1 FROM organizations WHERE enabled) AND
         (state='queued' OR (state='running' AND lease<now())) ORDER BY created FOR UPDATE SKIP LOCKED LIMIT 1)
         UPDATE jobs j SET state='running',attempt=attempt+1,lease=now()+interval '3 minutes',updated=now()
         FROM picked WHERE j.id=picked.id RETURNING j.*""",

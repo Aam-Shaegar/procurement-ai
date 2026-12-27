@@ -84,8 +84,12 @@ def test_bad_digest(db, tenant, imports):
     with pytest.raises(Failure, match="сумма"):
         imports.enqueue(buyer, replace(command, digest="0" * 64))
     job = imports.enqueue(buyer, command)
-    imports.objects.put(buyer.org, command.digest, b"changed")
-    assert ImportWorker(imports, SizeIndex).run(buyer.org)
-    with db.transaction(buyer.org) as store:
-        assert store.job_report(job)["state"] == "failed"
-        assert not store.db.execute("SELECT id FROM offers").fetchall()
+    original = imports.objects.get(buyer.org, command.digest)
+    try:
+        imports.objects.put(buyer.org, command.digest, b"changed")
+        assert ImportWorker(imports, SizeIndex).run(buyer.org)
+        with db.transaction(buyer.org) as store:
+            assert store.job_report(job)["state"] == "failed"
+            assert not store.db.execute("SELECT id FROM offers").fetchall()
+    finally:
+        imports.objects.put(buyer.org, command.digest, original)
