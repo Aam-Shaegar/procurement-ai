@@ -75,9 +75,17 @@ def inspect_file(name: str, data: bytes) -> None:
                 and isinstance(node.value.value, str)
             ):
                 raise ValueError(f"Строка документации: {name}:{node.lineno}")
-    if path.suffix in {".sql", ".bsl", ".css", ".toml", ".yml", ".sh", ".xml"} or name.endswith(
-        ("Dockerfile", "Makefile", "pre-commit")
-    ):
+    if path.suffix in {
+        ".sql",
+        ".bsl",
+        ".css",
+        ".toml",
+        ".yml",
+        ".yaml",
+        ".conf",
+        ".sh",
+        ".xml",
+    } or name.endswith(("Dockerfile", "Makefile", "pre-commit")):
         code = re.sub(r"""'(?:''|[^'])*'|"(?:""|[^"])*" """.strip(), "", source)
         marker = {".sql": r"--|/\*", ".bsl": r"//", ".css": r"/\*", ".xml": r"<!--"}.get(
             path.suffix, r"(?m)^\s*#"

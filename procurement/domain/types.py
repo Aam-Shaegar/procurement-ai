@@ -62,7 +62,14 @@ class Actor:
     category: str = "fasteners"
     mfa: bool = False
 
+    def check_roles(self) -> None:
+        if len(self.roles) > 1 and self.roles.intersection(
+            {Role.SUPPORT, Role.ANALYST, Role.CONNECTOR}
+        ):
+            raise Failure("Поддержке, аналитику и коннектору нужны отдельные учётные записи", 403)
+
     def require(self, *roles: Role, privileged: bool = False) -> None:
+        self.check_roles()
         if not self.roles.intersection(roles) or privileged and not self.mfa:
             raise Failure("Недостаточно прав или нужен второй фактор", 403)
 

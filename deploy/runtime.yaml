@@ -1,0 +1,75 @@
+name: procurement-ai
+x-runtime: &runtime
+  read_only: true
+  restart: unless-stopped
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=192m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  pids_limit: 256
+  environment:
+    APP_ENV: production
+  networks: [application]
+services:
+  migrate:
+    <<: *runtime
+    image: ${BACKEND_IMAGE:?backend digest}
+    profiles: [maintenance]
+    restart: "no"
+    command: [migrate]
+    secrets:
+      - source: migration
+        target: runtime
+  api:
+    <<: *runtime
+    image: ${BACKEND_IMAGE:?backend digest}
+    secrets:
+      - source: api
+        target: runtime
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready',timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *runtime
+    image: ${BACKEND_IMAGE:?backend digest}
+    command: [worker]
+    stop_grace_period: 3m
+    secrets:
+      - source: worker
+        target: runtime
+  web:
+    <<: *runtime
+    image: ${WEB_IMAGE:?web digest}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CABINET_PORT:-18080}:8080"
+  inference:
+    <<: *runtime
+    profiles: [inference]
+    image: ${INFERENCE_IMAGE:-procurement-ai-inference:0.1.0-rc.1}
+    volumes:
+      - ${MODEL_DIR:-/srv/procurement/models}:/models:ro
+    secrets:
+      - source: inference
+        target: runtime
+    networks: [model]
+    ports:
+      - "127.0.0.1:${INFERENCE_PORT:-18021}:8021"
+secrets:
+  migration:
+    file: ${CREDENTIALS_DIR:?secret directory}/migration
+  api:
+    file: ${CREDENTIALS_DIR:?secret directory}/api
+  worker:
+    file: ${CREDENTIALS_DIR:?secret directory}/worker
+  inference:
+    file: ${CREDENTIALS_DIR:?secret directory}/inference
+networks:
+  application:
+  model:
+    internal: true

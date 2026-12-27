@@ -14,6 +14,16 @@
 !web/vite.config.ts
 !examples/
 !examples/*.csv
+!scripts/
+!scripts/__init__.py
+!scripts/start.py
+!scripts/demo.py
+!scripts/code.py
+!scripts/probe.py
+!scripts/contract.py
+!scripts/bootstrap.py
+!deploy/
+!deploy/nginx.conf
 **/__pycache__/
 **/.env*
 **/node_modules/

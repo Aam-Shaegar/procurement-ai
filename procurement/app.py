@@ -21,6 +21,8 @@ from procurement.adapters.spreadsheet import WorkbookExport
 from procurement.domain.types import Failure
 from procurement.repository.base import Database
 from procurement.repository.settlement import SettlementRepository
+from procurement.runtime import database_url, endpoint
+from procurement.runtime import secure as secure_mode
 from procurement.service.access import Access
 from procurement.service.approval import ApproveScenario
 from procurement.service.cabinet import Cabinet
@@ -53,8 +55,8 @@ def assemble(database, objects, ranker, secret: str) -> Services:
 
 
 def dependencies():
-    return Database(os.environ["DATABASE_URL"], SettlementRepository), S3(
-        os.environ["S3_ENDPOINT"], os.environ["S3_BUCKET"]
+    return Database(database_url(os.environ["DATABASE_URL"]), SettlementRepository), S3(
+        endpoint(os.environ["S3_ENDPOINT"]), os.environ["S3_BUCKET"]
     )
 
 
@@ -103,7 +105,15 @@ def build(database, objects, services: Services, secure: bool = True) -> FastAPI
         start = monotonic()
         if request.method not in {"GET", "HEAD"} and request.headers.get("X-Procurement") != "1":
             return JSONResponse({"message": "Требуется заголовок X-Procurement"}, status_code=403)
-        if int(request.headers.get("content-length", "0")) > 17 * 1024 * 1024:
+        length = request.headers.get("content-length", "0")
+        if (
+            "transfer-encoding" in request.headers
+            or not length.isascii()
+            or not length.isdigit()
+            or len(length) > 10
+        ):
+            return JSONResponse({"message": "Передайте тело с известной длиной"}, status_code=400)
+        if int(length) > 17 * 1024 * 1024:
             return JSONResponse({"message": "Слишком большой запрос"}, status_code=413)
         result = await call_next(request)
         result.headers["X-Content-Type-Options"] = "nosniff"
@@ -138,11 +148,9 @@ def build(database, objects, services: Services, secure: bool = True) -> FastAPI
 def create() -> FastAPI:
     database, objects = dependencies()
     ranker = RemoteRanker(os.getenv("ML_URL", ""), os.getenv("ML_TOKEN", ""))
-    secure = os.getenv("APP_ENV", "production") not in {"lab", "test"}
-    if secure and (
-        not os.environ["S3_ENDPOINT"].startswith("https://")
-        or ranker.url
-        and not ranker.url.startswith("https://")
-    ):
-        raise RuntimeError("В рабочей среде нужен TLS")
+    secure = secure_mode()
+    if ranker.url:
+        endpoint(ranker.url)
+        if len(ranker.token) < 24:
+            raise ValueError("Задайте ключ авторизации ML")
     return build(database, objects, assemble(database, objects, ranker, os.environ["MFA_KEY"]), secure)

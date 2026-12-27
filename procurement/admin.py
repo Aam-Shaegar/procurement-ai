@@ -7,6 +7,7 @@ from procurement.adapters.auth import Passwords
 from procurement.domain.types import Actor, Organization, Role, Warehouse
 from procurement.repository.base import Database
 from procurement.repository.cabinet import CabinetRepository
+from procurement.runtime import database_url
 from procurement.service.access import Access
 
 
@@ -18,7 +19,7 @@ def main():
     parser.add_argument("--warehouse", required=True)
     parser.add_argument("--division", required=True)
     args = parser.parse_args()
-    database = Database(os.environ["DATABASE_URL"], CabinetRepository)
+    database = Database(database_url(os.environ["DATABASE_URL"]), CabinetRepository)
     database.open()
     try:
         access = Access(database, Passwords(os.environ["MFA_KEY"]))

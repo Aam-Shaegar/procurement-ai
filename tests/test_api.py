@@ -45,6 +45,12 @@ def test_http_flow(db, imports):
 
         async with client() as buyer, client() as lead:
             assert (await buyer.get("/ready")).status_code == 200
+            for header, code in [
+                ({"content-length": "n/a"}, 400),
+                ({"transfer-encoding": "chunked"}, 400),
+                ({"content-length": str(18 * 1024 * 1024)}, 413),
+            ]:
+                assert (await buyer.post("/v1/files", headers=header)).status_code == code
             assert (await buyer.get("/v1/me")).status_code == 401
             for account, login, key in [(buyer, "buyer", seed), (lead, "lead", second)]:
                 reply = await account.post(

@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -37,7 +38,7 @@ def digest(value: str) -> str:
 
 def split(token: str) -> tuple[str, str]:
     org, sep, value = token.partition(".")
-    if not sep or len(value) != 43 or not org or len(org) > 64:
+    if not sep or len(value) != 43 or not re.fullmatch(r"[\w-]{1,64}", org):
         raise Failure("Войдите в кабинет", 401)
     return org, digest(value)
 
@@ -50,10 +51,11 @@ class Access:
     def provision(
         self, organization: Organization, warehouse: Warehouse, owner: Actor, password: str
     ) -> str:
+        owner.check_roles()
         if (
             owner.org != organization.id
             or Role.OWNER not in owner.roles
-            or "." in owner.org
+            or not re.fullmatch(r"[\w-]{1,64}", owner.org)
             or len(password) < 14
         ):
             raise Failure("Проверьте код организации, роль и длину пароля")
@@ -65,6 +67,7 @@ class Access:
 
     def invite(self, owner: Actor, member: Actor, password: str) -> str:
         owner.require(Role.OWNER, privileged=True)
+        member.check_roles()
         if member.org != owner.org or not member.roles or len(password) < 14:
             raise Failure("Пароль от 14 знаков, нужны организация и роли")
         hashed, encrypted, seed = self.passwords.issue(password)
@@ -75,6 +78,7 @@ class Access:
 
     def update(self, actor: Actor, member: Actor, enabled: bool) -> None:
         actor.require(Role.OWNER, privileged=True)
+        member.check_roles()
         if member.user == actor.user or member.org != actor.org or not member.roles:
             raise Failure("Нельзя менять собственные полномочия или организацию", 403)
         with self.database.transaction(actor.org) as store:
@@ -83,7 +87,11 @@ class Access:
 
     def login(self, org: str, login: str, password: str, otp: str, client: str) -> str:
         with self.database.transaction(org) as store:
-            allowed = store.allow("sign:" + digest(client + ":" + login), 8)
+            allowed = (
+                store.allow("sign-total", 120)
+                and store.allow("sign:" + digest(login), 8)
+                and store.allow("client:" + digest(client), 60)
+            )
             row = store.credentials(login) if allowed else None
         if not allowed:
             raise Failure("Повторите вход через минуту", 429)
