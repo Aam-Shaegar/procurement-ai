@@ -267,11 +267,16 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
             />
           </label>
           <label>
-            Склад
-            <select name="warehouse">
+            Склад поставки
+            <select
+              aria-label="Склад поставки"
+              name="warehouse"
+              required
+              defaultValue={user.default_warehouse ?? undefined}
+            >
               {user.warehouses.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.name}
+                  {w.name} · {w.id}
                 </option>
               ))}
             </select>

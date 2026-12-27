@@ -51,12 +51,16 @@ export const categories = (assortment?: Assortment) => [
   metricCategory,
   ...(assortment?.categories ?? []),
 ];
-export type Profile = {
+export type Locations = {
+  warehouses: Warehouse[];
+  archived_warehouses?: Warehouse[];
+  default_warehouse?: string | null;
+};
+export type Profile = Locations & {
   actor: Actor;
   assortment?: Assortment;
   preferences?: Preferences;
   config_version: number;
-  warehouses: Warehouse[];
   name: string;
   rules: string;
 };
@@ -75,6 +79,8 @@ export type Head = {
   title: string;
   author: string;
   warehouse: string;
+  warehouse_name?: string | null;
+  warehouse_division?: string | null;
   phase: string;
   number: number;
   updated: string;

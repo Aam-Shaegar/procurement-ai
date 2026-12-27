@@ -1752,6 +1752,40 @@
         "title": "Line",
         "type": "object"
       },
+      "LocationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "config_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "create": {
+            "default": false,
+            "title": "Create",
+            "type": "boolean"
+          },
+          "preferred": {
+            "title": "Preferred",
+            "type": "boolean"
+          },
+          "warehouse": {
+            "$ref": "#/components/schemas/Warehouse-Input"
+          }
+        },
+        "required": [
+          "config_version",
+          "warehouse",
+          "active",
+          "preferred"
+        ],
+        "title": "LocationInput",
+        "type": "object"
+      },
       "Login": {
         "additionalProperties": false,
         "properties": {
@@ -2597,12 +2631,30 @@
           "actor": {
             "$ref": "#/components/schemas/Actor"
           },
+          "archived_warehouses": {
+            "items": {
+              "$ref": "#/components/schemas/Warehouse-Output"
+            },
+            "title": "Archived Warehouses",
+            "type": "array"
+          },
           "assortment": {
             "$ref": "#/components/schemas/Assortment"
           },
           "config_version": {
             "title": "Config Version",
             "type": "integer"
+          },
+          "default_warehouse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Warehouse"
           },
           "name": {
             "title": "Name",
@@ -2624,10 +2676,10 @@
           }
         },
         "required": [
+          "warehouses",
           "actor",
           "name",
-          "rules",
-          "warehouses"
+          "rules"
         ],
         "title": "Profile",
         "type": "object"
@@ -2756,6 +2808,28 @@
           "warehouse": {
             "title": "Warehouse",
             "type": "string"
+          },
+          "warehouse_division": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Division"
+          },
+          "warehouse_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Name"
           }
         },
         "required": [
@@ -2976,6 +3050,28 @@
           "warehouse": {
             "title": "Warehouse",
             "type": "string"
+          },
+          "warehouse_division": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Division"
+          },
+          "warehouse_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Name"
           }
         },
         "required": [
@@ -3245,8 +3341,26 @@
       },
       "Settings": {
         "properties": {
+          "archived_warehouses": {
+            "items": {
+              "$ref": "#/components/schemas/Warehouse-Output"
+            },
+            "title": "Archived Warehouses",
+            "type": "array"
+          },
           "assortment": {
             "$ref": "#/components/schemas/Assortment"
+          },
+          "default_warehouse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Warehouse"
           },
           "invitations": {
             "items": {
@@ -3281,9 +3395,9 @@
           }
         },
         "required": [
+          "warehouses",
           "organization",
-          "members",
-          "warehouses"
+          "members"
         ],
         "title": "Settings",
         "type": "object"
@@ -10557,6 +10671,133 @@
           }
         ],
         "summary": "Recover"
+      }
+    },
+    "/v1/settings/warehouse": {
+      "put": {
+        "operationId": "location_v1_settings_warehouse_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Procurement",
+            "required": true,
+            "schema": {
+              "const": "1",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте размер и формат тела"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Требуется новый вход"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Нет прав или защитного заголовка"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Объект не найден"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте изменения и актуальность версии"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Слишком большой запрос"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте условия и поля ввода"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Достигнут лимит запросов"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте состояние операции перед повтором"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Location"
       }
     },
     "/v1/submissions": {

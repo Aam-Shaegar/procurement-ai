@@ -164,12 +164,65 @@ class AccessRepository(CalculationRepository):
 
     def add_warehouse(self, warehouse: Warehouse, by: str) -> None:
         saved = self.db.execute(
-            "INSERT INTO warehouses(id,name,division) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
+            """INSERT INTO warehouses(id,name,division,preferred)
+            VALUES(%s,%s,%s,NOT EXISTS (SELECT 1 FROM warehouses WHERE active))
+            ON CONFLICT DO NOTHING""",
             (warehouse.id, warehouse.name, warehouse.division),
         )
         if not saved.rowcount:
             raise Failure("Такой склад уже добавлен", 409)
         self.event(by, "warehouse", warehouse.id, {})
+
+    def locations(self) -> dict:
+        rows = self.db.execute(
+            """SELECT id,name,division,active FROM warehouses
+            ORDER BY preferred DESC,name,id"""
+        ).fetchall()
+        active: list[dict[str, str]] = []
+        archived: list[dict[str, str]] = []
+        for row in rows:
+            target = active if row.pop("active") else archived
+            target.append(row)
+        return {
+            "warehouses": active,
+            "default_warehouse": active[0]["id"] if active else None,
+            "archived_warehouses": archived,
+        }
+
+    def save_warehouse(
+        self, actor: Actor, warehouse: Warehouse, active: bool, preferred: bool, create: bool
+    ) -> None:
+        current = self.locations()["default_warehouse"]
+        if not active and warehouse.id == current:
+            raise Failure("Сначала выберите другой основной склад", 409)
+        selected = warehouse.id if preferred or current is None else current
+        if create:
+            self.add_warehouse(warehouse, actor.user)
+        else:
+            previous = self.one(
+                "SELECT name,division FROM warehouses WHERE id=%s FOR UPDATE",
+                (warehouse.id,),
+            )
+            self.db.execute(
+                """UPDATE requests SET warehouse_name=%s,warehouse_division=%s
+                WHERE warehouse=%s AND warehouse_name IS NULL""",
+                (previous["name"], previous["division"], warehouse.id),
+            )
+            self.db.execute(
+                """UPDATE warehouses SET name=%s,division=%s,active=%s WHERE id=%s""",
+                (warehouse.name, warehouse.division, active, warehouse.id),
+            )
+        self.db.execute("UPDATE warehouses SET preferred=false WHERE preferred AND id<>%s", (selected,))
+        self.db.execute("UPDATE warehouses SET preferred=true WHERE id=%s", (selected,))
+        updated = self.one(
+            "UPDATE organizations SET config_version=config_version+1 RETURNING config_version"
+        )
+        self.event(
+            actor.user,
+            "warehouse_updated",
+            warehouse.id,
+            {"version": updated["config_version"], "active": active, "default": selected},
+        )
 
     def set_rules(self, separate: bool, quota: int, by: str) -> None:
         active = self.plan(self.period())
@@ -282,7 +335,5 @@ class AccessRepository(CalculationRepository):
             "members": self.db.execute(
                 "SELECT login,roles,max_amount,category,enabled,second_factor IS NULL AS needs_factor FROM members ORDER BY login"
             ).fetchall(),
-            "warehouses": self.db.execute(
-                "SELECT id,name,division FROM warehouses ORDER BY name"
-            ).fetchall(),
+            **self.locations(),
         }

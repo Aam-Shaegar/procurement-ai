@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node notices.mjs",
-    "check": "tsc --noEmit && prettier --check src tests *.mjs && node comments.mjs && node --test notices.check.mjs",
+    "check": "tsc --noEmit && prettier --check src tests *.mjs && node comments.mjs && node --test notices.check.mjs suppliers.check.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {

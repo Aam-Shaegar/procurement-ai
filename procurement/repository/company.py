@@ -55,6 +55,11 @@ class CompanyRepository(Base):
             ).fetchone():
                 raise Failure("Сначала сверьте незавершённые заказы 1С и получите квитанции", 409)
             self.db.execute("DELETE FROM connectors")
+        self.db.execute(
+            """UPDATE requests q SET company_name=o.name FROM organizations o
+            WHERE q.org=o.org AND q.company_name IS NULL AND o.name<>%s""",
+            (name,),
+        )
         row = self.one(
             """UPDATE organizations SET name=%s,preferences=%s,config_version=config_version+1
             RETURNING config_version""",

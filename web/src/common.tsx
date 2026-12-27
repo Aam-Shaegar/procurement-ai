@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Box,
   CheckCircle2,
@@ -100,6 +100,65 @@ export function Modal({
     </dialog>
   );
 }
+export function EditForm({
+  title,
+  children,
+  close,
+  submit,
+  button = "Сохранить",
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  submit: (fields: FormData) => Promise<void>;
+  button?: string;
+  wide?: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const cancel = () => {
+    if (!saving) close();
+  };
+  return (
+    <Modal title={title} close={cancel} wide={wide}>
+      <form
+        className="modalbody stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (saving) return;
+          const fields = new FormData(e.currentTarget);
+          setSaving(true);
+          setError("");
+          try {
+            await submit(fields);
+            close();
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        {children}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="actions end">
+          <button type="button" disabled={saving} onClick={cancel}>
+            Отмена
+          </button>
+          <button type="submit" className="primary" disabled={saving}>
+            {saving ? "Сохраняем…" : button}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export const scenarioName = (s: Result) =>
   s.body.status === "feasible"
     ? "Допустимый вариант"

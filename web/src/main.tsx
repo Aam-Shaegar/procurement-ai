@@ -204,7 +204,11 @@ function Queue({
   const key = JSON.stringify([user.actor.org, user.actor.user]);
   const [warehouse, place] = useState(() => {
     const saved = filterValue(key + "warehouse");
-    return user.warehouses.some((w) => w.id === saved) ? saved : "";
+    return [...user.warehouses, ...(user.archived_warehouses ?? [])].some(
+      (w) => w.id === saved,
+    )
+      ? saved
+      : "";
   });
   const [state, stage] = useState(() => {
     const saved = filterValue(key + "phase");
@@ -262,7 +266,7 @@ function Queue({
           </label>
           <div className="actions wrap">
             <select
-              aria-label="Склад"
+              aria-label="Фильтр по складу"
               value={warehouse}
               onChange={(e) => {
                 place(e.target.value);
@@ -272,9 +276,18 @@ function Queue({
               <option value="">Все склады</option>
               {user.warehouses.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.name}
+                  {w.name} · {w.id}
                 </option>
               ))}
+              {!!user.archived_warehouses?.length && (
+                <optgroup label="Архив">
+                  {user.archived_warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} · {w.id}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             <select
               aria-label="Статус"
@@ -419,7 +432,8 @@ function WorkspaceView({ page, ctx }: { page: string; ctx: Context }) {
             <Metadata request={h} />
             <span>
               <Warehouse />
-              {user.warehouses.find((w) => w.id === h.warehouse)?.name ||
+              {h.warehouse_name ||
+                user.warehouses.find((w) => w.id === h.warehouse)?.name ||
                 h.warehouse}
             </span>
             <span>

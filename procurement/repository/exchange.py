@@ -6,7 +6,8 @@ from procurement.repository.cabinet import CabinetRepository
 class ExchangeRepository(CabinetRepository):
     def workbook_info(self, request_id: str) -> dict:
         return self.one(
-            """SELECT coalesce(q.company_name,o.name) company,q.title,w.name warehouse,w.division
+            """SELECT coalesce(q.company_name,o.name) company,q.title,
+            coalesce(q.warehouse_name,w.name) warehouse,coalesce(q.warehouse_division,w.division) division
             FROM requests q JOIN organizations o USING(org)
             JOIN warehouses w ON (w.org,w.id)=(q.org,q.warehouse) WHERE q.id=%s""",
             (request_id,),

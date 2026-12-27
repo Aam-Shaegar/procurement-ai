@@ -105,8 +105,17 @@ test("Самостоятельное подключение новой комп�
   await form.getByLabel("Код склада").fill("extra");
   await form.getByLabel("Название").fill("Второй склад");
   await form.getByLabel("Подразделение").fill("Сборка");
+  await form.getByLabel("Выбирать этот склад в новых заявках").check();
   await form.getByRole("button", { name: "Добавить склад" }).click();
   await expect(owner.getByText("Второй склад · Сборка")).toBeVisible();
+  await expect(
+    owner.getByRole("listitem").filter({ hasText: "Второй склад" }),
+  ).toContainText("Основной");
+  await owner
+    .getByRole("button", { name: "В архив склад Склад материалов" })
+    .click();
+  await form.getByRole("button", { name: "Перенести в архив" }).click();
+  await expect(owner.getByText("Склады в архиве · 1")).toBeVisible();
   await owner.setViewportSize({ width: 390, height: 844 });
   await capture(owner, "company-mobile");
   expect(
@@ -124,6 +133,37 @@ test("Самостоятельное подключение новой комп�
   await form.getByLabel("Налог включён в цену").uncheck();
   await form.getByRole("button", { name: "Сохранить" }).click();
   await expect(owner.getByRole("heading", { name: vendor })).toBeVisible();
+  await owner.getByRole("button", { name: "Добавить из таблицы" }).click();
+  const text = form.getByLabel("Строки поставщиков");
+  await text.fill("Участок\n" + vendor);
+  await form.getByRole("button", { name: "Проверить список" }).click();
+  await expect(form.getByRole("alert")).toContainText("Строка 2");
+  await expect(
+    form.getByRole("button", { name: "Добавить в справочник" }),
+  ).toHaveCount(0);
+  await text.fill("Запад\tRUB\t10\tда\t123,50\t2500\nСклад\tCNY\t0\tнет\t\t0");
+  await form.getByRole("button", { name: "Проверить список" }).click();
+  await expect(form.getByText("Уточнить")).toBeVisible();
+  await capture(owner, "paste-suppliers");
+  const before = await (await owner.request.get("/v1/settings")).json();
+  expect(before.preferences.suppliers).toHaveLength(1);
+  await form.getByRole("button", { name: "Добавить в справочник" }).click();
+  await expect(owner.getByRole("heading", { name: "Запад" })).toBeVisible();
+  const after = await (await owner.request.get("/v1/settings")).json();
+  expect(after.preferences.suppliers).toHaveLength(3);
+  expect(after.preferences.suppliers[0]).toEqual(
+    before.preferences.suppliers[0],
+  );
+  expect(after.preferences.suppliers[1]).toMatchObject({
+    name: "Запад",
+    freight: "123.50",
+    vat: 10,
+  });
+  expect(after.preferences.suppliers[2]).toMatchObject({
+    name: "Склад",
+    freight: null,
+    currency: "CNY",
+  });
   await owner.getByRole("button", { name: "Свободный выбор" }).click();
   await form.getByLabel(/только поставщиков из справочника/).check();
   await form.getByRole("button", { name: "Сохранить" }).click();
@@ -215,7 +255,11 @@ test("Самостоятельное подключение новой комп�
   await user.getByRole("button", { name: "Новая заявка" }).click();
   await user.getByLabel("Номер заявки").fill("SR-1");
   await user.getByLabel("Название", { exact: true }).fill("Пробная закупка");
-  await user.getByLabel("Склад", { exact: true }).selectOption("extra");
+  const place = user
+    .getByRole("dialog")
+    .getByRole("combobox", { name: "Склад поставки" });
+  await expect(place).toHaveValue("extra");
+  await expect(place.locator("option")).toHaveCount(1);
   await expect(user.getByLabel("Другой поставщик")).toHaveCount(0);
   await user.getByLabel("Добавить из справочника").selectOption(vendor);
   await user
@@ -223,6 +267,12 @@ test("Самостоятельное подключение новой комп�
     .setInputFiles("../examples/demand.csv");
   await user.getByRole("button", { name: "Создать заявку" }).click();
   await user.getByRole("heading", { name: "Прайсы поставщиков" }).waitFor();
+  const stored = await (await user.request.get("/v1/requests/SR-1")).json();
+  expect(stored.request).toMatchObject({
+    warehouse: "extra",
+    warehouse_name: "Второй склад",
+    warehouse_division: "Сборка",
+  });
   await expect(
     user.getByRole("combobox", { name: "Поставщик", exact: true }),
   ).toHaveValue(vendor);
@@ -258,6 +308,21 @@ test("Самостоятельное подключение новой комп�
   await expect(user.getByLabel("Разрешить дробление строки")).toBeChecked();
   await user.keyboard.press("Escape");
   await owner.reload();
+  await owner.getByText("Склады в архиве · 1").click();
+  await owner
+    .getByRole("button", { name: "Восстановить склад Склад материалов" })
+    .click();
+  await form.getByRole("button", { name: "Восстановить склад" }).click();
+  await expect(owner.getByText("Склады в архиве · 1")).toHaveCount(0);
+  await owner
+    .getByRole("button", { name: "Изменить склад Второй склад" })
+    .click();
+  await expect(form.getByLabel("Код склада")).toHaveAttribute("readonly", "");
+  await form.getByLabel("Название").fill("Новое название склада");
+  await form.getByRole("button", { name: "Сохранить" }).click();
+  await expect(owner.getByText("Новое название склада · Сборка")).toBeVisible();
+  await user.reload();
+  await expect(user.locator(".meta").getByText("Второй склад")).toBeVisible();
   await owner.getByRole("button", { name: /^Команда \d/ }).click();
   await expect(owner.getByRole("button", { name: /team/ })).toContainText(
     "Активен",

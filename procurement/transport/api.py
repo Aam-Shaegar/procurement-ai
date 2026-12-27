@@ -160,6 +160,14 @@ class Rules(Input):
     warehouse: Warehouse | None = None
 
 
+class LocationInput(Input):
+    config_version: int = Field(gt=0, strict=True)
+    warehouse: Warehouse
+    active: bool = Field(strict=True)
+    preferred: bool = Field(strict=True)
+    create: bool = Field(False, strict=True)
+
+
 class SupplierInput(Input):
     name: Short
     freight: Decimal | None = Field(None, ge=0, max_digits=15, decimal_places=2)
@@ -505,6 +513,13 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.put("/settings", status_code=204, openapi_extra=CHANGE)
     def configure(data: Rules, actor: Signed):
         services.access.configure(actor, data.separate, data.quota, data.warehouse, data.config_version)
+        return Response(status_code=204)
+
+    @api.put("/settings/warehouse", status_code=204, openapi_extra=CHANGE)
+    def location(data: LocationInput, actor: Signed):
+        services.access.warehouse(
+            actor, data.config_version, data.warehouse, data.active, data.preferred, data.create
+        )
         return Response(status_code=204)
 
     @api.put("/settings/company", status_code=204, openapi_extra=CHANGE)

@@ -111,6 +111,8 @@ class Summary(TypedDict):
 
 class Header(TypedDict):
     id: str
+    warehouse_name: NotRequired[str | None]
+    warehouse_division: NotRequired[str | None]
     category: NotRequired[str]
     definition: NotRequired[Category | None]
     title: str
@@ -244,23 +246,27 @@ class SettlementView(TypedDict):
     today: NotRequired[date]
 
 
-class Profile(TypedDict):
+class Locations(TypedDict):
+    warehouses: list[Warehouse]
+    default_warehouse: NotRequired[str | None]
+    archived_warehouses: NotRequired[list[Warehouse]]
+
+
+class Profile(Locations):
     assortment: NotRequired[Assortment]
     actor: Actor
     name: str
     config_version: NotRequired[int]
     preferences: NotRequired[Preferences]
     rules: str
-    warehouses: list[Warehouse]
 
 
-class Settings(TypedDict):
+class Settings(Locations):
     assortment: NotRequired[Assortment]
     organization: dict
     preferences: NotRequired[Preferences]
     invitations: NotRequired[list[dict]]
     members: list[dict]
-    warehouses: list[Warehouse]
 
 
 class Invitation(TypedDict):

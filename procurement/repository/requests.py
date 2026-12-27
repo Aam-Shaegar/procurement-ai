@@ -44,12 +44,17 @@ class Requests(CompanyRepository):
         return catalog
 
     def create(self, request: Revision, title: str) -> None:
-        if not self.db.execute(
-            "SELECT id FROM warehouses WHERE id=%s", (request.warehouse,)
-        ).fetchone():
-            raise Failure("Укажите склад своей организации")
+        location = self.db.execute(
+            "SELECT name,division FROM warehouses WHERE id=%s AND active FOR SHARE",
+            (request.warehouse,),
+        ).fetchone()
+        if not location:
+            raise Failure("Укажите действующий склад своей организации")
         inserted = self.db.execute(
-            "INSERT INTO requests(id,title,author,warehouse,number,phase,category,definition,company_name) VALUES(%s,%s,%s,%s,1,'import',%s,%s,(SELECT name FROM organizations)) ON CONFLICT DO NOTHING",
+            """INSERT INTO requests(id,title,author,warehouse,number,phase,category,definition,
+            company_name,warehouse_name,warehouse_division)
+            VALUES(%s,%s,%s,%s,1,'import',%s,%s,(SELECT name FROM organizations),%s,%s)
+            ON CONFLICT DO NOTHING""",
             (
                 request.id,
                 title,
@@ -57,6 +62,8 @@ class Requests(CompanyRepository):
                 request.warehouse,
                 request.category,
                 body(request.definition) if request.definition else None,
+                location["name"],
+                location["division"],
             ),
         )
         if not inserted.rowcount:

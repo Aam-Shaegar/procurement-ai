@@ -67,15 +67,14 @@ class CabinetRepository(AccessRepository):
             "actor": actor,
             **organization,
             **({"preferences": settings, "assortment": self.assortment()} if settings else {}),
-            "warehouses": self.db.execute(
-                "SELECT id,name,division FROM warehouses ORDER BY name"
-            ).fetchall(),
+            **self.locations(),
             "rules": RULES,
         }
 
     def queue(self, login: str, warehouse: str, phase: str, search: str, offset: int) -> list[dict]:
         rows = self.db.execute(
-            """SELECT q.id,q.title,q.author,q.warehouse,q.phase,q.number,q.updated,q.category,q.definition,r.due,r.batches,r.catalog,
+            """SELECT q.id,q.title,q.author,q.warehouse,q.warehouse_name,q.warehouse_division,
+        q.phase,q.number,q.updated,q.category,q.definition,r.due,r.batches,r.catalog,
         (s.updated IS NULL OR s.updated<q.updated) unread FROM requests q
         JOIN revisions r ON (q.org,q.id,q.number)=(r.org,r.request_id,r.number)
         LEFT JOIN seen s ON (q.org,q.id)=(s.org,s.request_id) AND s.login=%s

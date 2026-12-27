@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   Building2,
   Boxes,
   CheckCircle2,
   ChevronRight,
   Circle,
+  ClipboardPaste,
   FileSpreadsheet,
   Pencil,
   Plus,
@@ -14,7 +15,6 @@ import {
   Trash2,
   Truck,
   UsersRound,
-  Warehouse as WarehouseIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -27,9 +27,11 @@ import {
   type Assortment,
   type Role,
   type Supplier,
-  type Warehouse,
+  type Locations,
 } from "./api";
-import { Modal, Empty } from "./common";
+import { EditForm, Empty } from "./common";
+import { Warehouses } from "./warehouses";
+import { PasteSuppliers } from "./paste";
 import { readiness } from "./team";
 import { readPolicy, PolicyFields, SupplierFields } from "./defaults";
 
@@ -41,7 +43,7 @@ export type Member = {
   needs_factor?: boolean;
   category: string;
 };
-export type Settings = {
+export type Settings = Locations & {
   organization: {
     name: string;
     separate: boolean;
@@ -54,7 +56,6 @@ export type Settings = {
     issuer: string | null;
     recovery?: boolean;
   })[];
-  warehouses: Warehouse[];
   preferences: Preferences;
   assortment: Assortment;
 };
@@ -143,65 +144,6 @@ function Checklist({ data, go }: { data: Settings; go: Navigation["go"] }) {
   );
 }
 
-export function EditForm({
-  title,
-  children,
-  close,
-  submit,
-  button = "Сохранить",
-  wide = false,
-}: {
-  title: string;
-  children: ReactNode;
-  close: () => void;
-  submit: (fields: FormData) => Promise<void>;
-  button?: string;
-  wide?: boolean;
-}) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const cancel = () => {
-    if (!saving) close();
-  };
-  return (
-    <Modal title={title} close={cancel} wide={wide}>
-      <form
-        className="modalbody stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (saving) return;
-          const fields = new FormData(e.currentTarget);
-          setSaving(true);
-          setError("");
-          try {
-            await submit(fields);
-            close();
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        {children}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <div className="actions end">
-          <button type="button" disabled={saving} onClick={cancel}>
-            Отмена
-          </button>
-          <button type="submit" className="primary" disabled={saving}>
-            {saving ? "Сохраняем…" : button}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function putCompany(
   data: Settings,
   values: Partial<Preferences>,
@@ -221,11 +163,10 @@ export function Company({
   refresh,
   org,
 }: { go: Navigation["go"]; org: string } & Change) {
-  const [edit, show] = useState<"company" | "policy" | "rules" | "warehouse">();
+  const [edit, show] = useState<"company" | "policy" | "rules">();
   const close = () => show(undefined);
   const {
     organization,
-    warehouses,
     preferences: { policy, onec },
   } = data;
   const { name, separate, quota, config_version } = organization;
@@ -304,31 +245,7 @@ export function Company({
             </div>
           </dl>
         </article>
-        <article id="warehouses" className="card panel stack">
-          <div className="between">
-            <h2 className="settings-title">
-              <WarehouseIcon />
-              Склады
-            </h2>
-            <button
-              aria-label="Добавить склад"
-              onClick={() => show("warehouse")}
-            >
-              <Plus />
-              Добавить
-            </button>
-          </div>
-          <ul className="location-list">
-            {warehouses.map((w) => (
-              <li key={w.id}>
-                <span>
-                  {w.name} · {w.division}
-                </span>
-                <code>{w.id}</code>
-              </li>
-            ))}
-          </ul>
-        </article>
+        <Warehouses data={data} refresh={refresh} />
         <article className="card panel stack">
           <div className="between">
             <h2 className="settings-title">
@@ -441,49 +358,6 @@ export function Company({
           </p>
         </EditForm>
       )}
-      {edit === "warehouse" && (
-        <EditForm
-          title="Новый склад"
-          close={close}
-          button="Добавить склад"
-          submit={(f) =>
-            save(
-              api("/settings", "PUT", {
-                config_version,
-                quota,
-                separate,
-                warehouse: {
-                  id: f.get("id"),
-                  name: f.get("name"),
-                  division: f.get("division"),
-                },
-              }),
-            )
-          }
-        >
-          <label>
-            Код склада
-            <input
-              name="id"
-              required
-              maxLength={96}
-              placeholder="Например, north"
-            />
-          </label>
-          <label>
-            Название
-            <input name="name" required maxLength={96} />
-          </label>
-          <label>
-            Подразделение
-            <input name="division" required maxLength={96} />
-          </label>
-          <p className="muted">
-            Код связывает заявки и заказы с местом поставки. Проверьте его перед
-            добавлением.
-          </p>
-        </EditForm>
-      )}
     </>
   );
 }
@@ -491,7 +365,7 @@ export function Company({
 export function Suppliers({ data, refresh }: Change) {
   const { suppliers, restricted } = data.preferences;
   const [query, search] = useState("");
-  const [edit, show] = useState<number | "restriction" | "remove">();
+  const [edit, show] = useState<number | "restriction" | "remove" | "paste">();
   const [remove, select] = useState<Supplier>();
   const selected = typeof edit === "number" ? suppliers[edit] : undefined;
   const close = () => {
@@ -510,11 +384,30 @@ export function Suppliers({ data, refresh }: Change) {
       <section className="card panel stack">
         <div className="between wrap">
           <h2>Справочник поставщиков</h2>
-          <button className="primary" onClick={() => show(-1)}>
-            <Plus />
-            Добавить поставщика
-          </button>
+          <div className="actions wrap">
+            <button
+              disabled={suppliers.length >= 500}
+              onClick={() => show("paste")}
+            >
+              <ClipboardPaste />
+              Добавить из таблицы
+            </button>
+            <button
+              className="primary"
+              disabled={suppliers.length >= 500}
+              onClick={() => show(-1)}
+            >
+              <Plus />
+              Добавить поставщика
+            </button>
+          </div>
         </div>
+        {suppliers.length >= 500 && (
+          <div className="notice">
+            В справочнике 500 поставщиков. Для добавления нового уберите запись,
+            которая больше не нужна.
+          </div>
+        )}
         <p className="muted">
           Условия подставятся в форму импорта. Срок и дату поставки проверяйте
           для каждого прайса. Изменения справочника сохраняют старые заявки и
@@ -591,6 +484,16 @@ export function Suppliers({ data, refresh }: Change) {
           </Empty>
         )}
       </section>
+      {edit === "paste" && (
+        <PasteSuppliers
+          existing={suppliers}
+          close={close}
+          save={async (rows) => {
+            await save({ suppliers: rows });
+            search("");
+          }}
+        />
+      )}
       {typeof edit === "number" && (
         <EditForm
           title={selected ? "Условия поставщика" : "Новый поставщик"}

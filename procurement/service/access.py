@@ -33,6 +33,9 @@ class AccessStore(Protocol):
     def check_actor(self, actor: Actor) -> None: ...
     def settings(self) -> dict: ...
     def add_warehouse(self, warehouse: Warehouse, by: str) -> None: ...
+    def save_warehouse(
+        self, actor: Actor, warehouse: Warehouse, active: bool, preferred: bool, create: bool
+    ) -> None: ...
     def set_rules(self, separate: bool, quota: int, by: str) -> None: ...
     def lock_company(self, actor: Actor, version: int | None) -> None: ...
     def save_preferences(self, actor: Actor, name: str, preferences: Preferences) -> None: ...
@@ -241,6 +244,24 @@ class Access:
             store.lock_company(actor, version)
             store.assortment().replace_by(assortment)
             store.save_assortment(actor, assortment)
+
+    def warehouse(
+        self,
+        actor: Actor,
+        version: int,
+        warehouse: Warehouse,
+        active: bool,
+        preferred: bool,
+        create: bool,
+    ) -> None:
+        actor.require(Role.OWNER, privileged=True)
+        for value in (warehouse.id, warehouse.name, warehouse.division):
+            label(value)
+        if not active and (preferred or create):
+            raise Failure("Основной или новый склад должен быть действующим")
+        with self.database.transaction(actor.org) as store:
+            store.lock_company(actor, version)
+            store.save_warehouse(actor, warehouse, active, preferred, create)
 
     def configure(
         self,

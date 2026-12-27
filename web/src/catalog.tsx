@@ -8,7 +8,8 @@ import {
   Star,
 } from "lucide-react";
 import { api, categories, type Assortment, type Category } from "./api";
-import { EditForm, type Settings } from "./company";
+import type { Settings } from "./company";
+import { EditForm } from "./common";
 import { TemplateDownload } from "./templates";
 
 const examples: Omit<Category, "code">[] = [
