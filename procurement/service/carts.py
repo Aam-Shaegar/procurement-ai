@@ -11,7 +11,9 @@ class CalculateCart:
     database: Transactions
     solver: CartSolver
 
-    def execute(self, actor: Actor, command: Calculation, today: date) -> Scenario:
+    def execute(
+        self, actor: Actor, command: Calculation, today: date, *, attempt: int | None = None
+    ) -> Scenario:
         actor.require(Role.BUYER)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
@@ -32,5 +34,5 @@ class CalculateCart:
         result = self.solver.solve(request, tuple(accepted), command.policy, reasons)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
-            store.save_scenario(actor, command, result)
+            store.save_scenario(actor, command, result, attempt=attempt)
         return result

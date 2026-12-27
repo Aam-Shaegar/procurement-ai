@@ -108,6 +108,7 @@ services:
   worker:
     <<: [*restricted, *backend]
     command: [worker]
+    restart: on-failure:5
     depends_on:
       bootstrap:
         condition: service_completed_successfully

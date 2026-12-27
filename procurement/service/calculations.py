@@ -61,7 +61,7 @@ class Calculations:
         try:
             with self.database.transaction(org) as store:
                 actor = store.actor(login)
-            self.service.execute(actor, command, today)
+            self.service.execute(actor, command, today, attempt=attempt)
         except Failure as error:
             with self.database.transaction(org) as store:
                 store.fail_job(command.key, attempt, error)

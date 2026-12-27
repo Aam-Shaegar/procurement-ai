@@ -110,7 +110,7 @@ class Memory:
         )
         return Scenario("optimal", (row,), amount + offer.freight, 0, Decimal(0), {}, reasons)
 
-    def save_scenario(self, actor, command, result):
+    def save_scenario(self, actor, command, result, *, attempt=None):
         assert self.active
         self.result = result
 

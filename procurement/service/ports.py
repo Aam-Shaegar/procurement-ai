@@ -56,7 +56,9 @@ class OfferRepository(Protocol):
 
 
 class DecisionRepository(Protocol):
-    def save_scenario(self, actor: Actor, command: Calculation, result: Scenario) -> None: ...
+    def save_scenario(
+        self, actor: Actor, command: Calculation, result: Scenario, *, attempt: int | None = None
+    ) -> None: ...
     def scenario(self, request_id: str, revision: int, key: str) -> Scenario: ...
     def save(self, actor: Actor, request_id: str, decision: Approval, phase: Phase) -> None: ...
 
@@ -91,7 +93,9 @@ class ObjectStore(Protocol):
 
 
 class Calculate(Protocol):
-    def execute(self, actor: Actor, command: Calculation, today: date) -> Scenario: ...
+    def execute(
+        self, actor: Actor, command: Calculation, today: date, *, attempt: int | None = None
+    ) -> Scenario: ...
 
 
 class Approve(Protocol):

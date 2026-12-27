@@ -16,8 +16,8 @@ class CalculationRepository(ReviewRepository):
             (key, command.request_id, command.revision, key, actor.user, payload),
         )
         if not inserted.rowcount:
-            row = self.one("SELECT payload FROM jobs WHERE id=%s", (key,))
-            if row["payload"] != payload.obj:
+            row = self.one("SELECT payload,actor FROM jobs WHERE id=%s", (key,))
+            if row["payload"] != payload.obj or row["actor"] != actor.user:
                 raise Failure("Ключ другого задания", 409)
         else:
             self.event(actor.user, "calculation_queued", command.request_id, {"job": key})
@@ -29,11 +29,21 @@ class CalculationRepository(ReviewRepository):
             return None
         return row["actor"], row["attempt"], TypeAdapter(Calculation).validate_python(row["payload"])
 
-    def save_scenario(self, actor: Actor, command: Calculation, result: Scenario) -> None:
+    def save_scenario(
+        self, actor: Actor, command: Calculation, result: Scenario, *, attempt: int | None = None
+    ) -> None:
         task = self.db.execute(
-            "SELECT state,payload FROM jobs WHERE id=%s FOR UPDATE", (command.key,)
+            "SELECT state,payload,attempt,actor FROM jobs WHERE id=%s FOR UPDATE", (command.key,)
         ).fetchone()
-        if task and (task["state"] not in {"running", "done"} or task["payload"] != body(command).obj):
+        if (not task and attempt is not None) or (
+            task
+            and (
+                task["state"] != "running"
+                or task["attempt"] != attempt
+                or task["actor"] != actor.user
+                or task["payload"] != body(command).obj
+            )
+        ):
             raise Failure("Задание изменено или отменено", 409)
         super().save_scenario(actor, command, result)
         if task:
@@ -48,7 +58,7 @@ class CalculationRepository(ReviewRepository):
         if action not in {"cancel", "retry"}:
             raise Failure("Неизвестная операция")
         changed = self.db.execute(
-            "UPDATE jobs SET state=%s,updated=now(),result='{}' WHERE id=%s AND actor=%s AND state=ANY(%s)",
+            "UPDATE jobs SET state=%s,updated=now(),lease=NULL,result='{}',max_attempt=attempt+3 WHERE id=%s AND actor=%s AND state=ANY(%s)",
             (target, key, actor.user, states),
         )
         if not changed.rowcount:

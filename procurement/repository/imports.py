@@ -78,8 +78,22 @@ class ImportRepository(Requests, Accounts):
         return key
 
     def claim(self, kind: str) -> dict | None:
+        abandoned = self.db.execute(
+            """SELECT id,attempt FROM jobs WHERE kind=%s AND state='running' AND lease<now() AND attempt>=max_attempt
+            AND EXISTS (SELECT 1 FROM organizations WHERE enabled)
+            ORDER BY lease FOR UPDATE SKIP LOCKED LIMIT 20""",
+            (kind,),
+        ).fetchall()
+        for row in abandoned:
+            self.fail_job(
+                row["id"],
+                row["attempt"],
+                Failure(
+                    "После трёх прерываний автоматический повтор остановлен. Проверьте задание", 503
+                ),
+            )
         return self.db.execute(
-            """WITH picked AS (SELECT id FROM jobs WHERE kind=%s AND EXISTS (SELECT 1 FROM organizations WHERE enabled) AND
+            """WITH picked AS (SELECT id FROM jobs WHERE kind=%s AND attempt<max_attempt AND EXISTS (SELECT 1 FROM organizations WHERE enabled) AND
         (state='queued' OR (state='running' AND lease<now())) ORDER BY created FOR UPDATE SKIP LOCKED LIMIT 1)
         UPDATE jobs j SET state='running',attempt=attempt+1,lease=now()+interval '3 minutes',updated=now()
         FROM picked WHERE j.id=picked.id RETURNING j.*""",
