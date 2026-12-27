@@ -15,30 +15,31 @@ BASELINE = """ LEFT JOIN LATERAL (
       ORDER BY c.created DESC,c.id LIMIT 1
     ) base ON true """
 
-SUMMARY = """WITH latest AS (
- SELECT DISTINCT ON (code,offer) code,offer,verdict FROM reviews
- WHERE request_id=%(id)s AND revision<=%(rev)s ORDER BY code,offer,revision DESC
-), active AS (
- SELECT c.code,coalesce(l.verdict,c.verdict) AS verdict, o.body->'price'->>'amount' AS amount,
- (o.body->>'valid')::date < current_date AS expired,
- current_date<=%(due)s AND (o.body->>'arrival')::date<=%(due)s AS on_time,
- (o.body->>'stock')::int / (o.body->>'step')::int * (o.body->>'step')::int
-    >= (o.body->>'minimum')::int AS in_stock,
- o.body->'price'->>'currency' AS currency
- FROM candidates c JOIN offers o ON (o.org,o.id)=(c.org,c.offer)
- LEFT JOIN latest l ON (l.code,l.offer)=(c.code,c.offer)
- WHERE c.catalog=%(catalog)s AND c.batch=ANY(%(batches)s)
-), totals AS (
- SELECT code,count(*) AS offers,
- bool_or(verdict IN ('exact','analog') AND amount IS NOT NULL AND NOT expired AND on_time AND in_stock AND currency='RUB') AS covered,
- bool_or(verdict IN ('review','clarify','undo')) AS disputed,
- bool_or(amount IS NULL) AS missing_price,
- count(*) FILTER(WHERE expired) AS expired
- FROM active GROUP BY code
-), matrix AS (
- SELECT i.ordinal,i.code,i.body,coalesce(t.offers,0) offers,coalesce(t.covered,false) covered,
- coalesce(t.disputed,false) disputed,coalesce(t.missing_price,false) missing_price,coalesce(t.expired,0) expired
- FROM items i LEFT JOIN totals t USING(code) WHERE i.catalog=%(catalog)s
+SUMMARY = """WITH matrix AS (
+ SELECT i.ordinal,i.code,i.body,t.offers,coalesce(t.covered,false) covered,
+ coalesce(t.disputed,false) disputed,coalesce(t.missing_price,false) missing_price,t.expired
+ FROM items i CROSS JOIN LATERAL (
+   SELECT count(*) AS offers,
+   bool_or(verdict IN ('exact','analog') AND amount IS NOT NULL AND NOT expired AND on_time AND in_stock AND currency='RUB') AS covered,
+   bool_or(verdict IN ('review','clarify','undo')) AS disputed,
+   bool_or(amount IS NULL) AS missing_price,
+   count(*) FILTER(WHERE expired) AS expired
+   FROM (
+     SELECT coalesce(l.verdict,c.verdict) AS verdict, o.body->'price'->>'amount' AS amount,
+     (o.body->>'valid')::date < current_date AS expired,
+     current_date<=%(due)s AND (o.body->>'arrival')::date<=%(due)s AS on_time,
+     (o.body->>'stock')::int / (o.body->>'step')::int * (o.body->>'step')::int
+        >= (o.body->>'minimum')::int AS in_stock,
+     o.body->'price'->>'currency' AS currency
+     FROM candidates c JOIN offers o ON (o.org,o.id)=(c.org,c.offer)
+     LEFT JOIN LATERAL (
+       SELECT verdict FROM reviews r WHERE r.org=c.org AND r.request_id=%(id)s
+       AND r.code=c.code AND r.offer=c.offer AND r.revision<=%(rev)s
+       ORDER BY r.revision DESC LIMIT 1
+     ) l ON true
+     WHERE (c.org,c.catalog,c.code)=(i.org,i.catalog,i.code) AND c.batch=ANY(%(batches)s)
+   ) active
+ ) t WHERE i.catalog=%(catalog)s
 ) """
 
 

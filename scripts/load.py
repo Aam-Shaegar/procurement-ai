@@ -8,7 +8,9 @@ import sys
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from math import ceil, isfinite
+from functools import lru_cache
+from hashlib import sha256
+from math import ceil
 from pathlib import Path
 from statistics import median
 from uuid import uuid4
@@ -18,6 +20,7 @@ import psycopg
 from cryptography.fernet import Fernet
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build, dependencies
@@ -44,6 +47,17 @@ def files(seed):
         )
         vendors[supplier] = rows.encode()
     return demand.encode(), vendors
+
+
+def fingerprint(digests):
+    return sha256("".join(sorted(digests)).encode()).hexdigest()
+
+
+@lru_cache(maxsize=20)
+def source_manifest(seed):
+    demand, vendors = files(seed)
+    bodies = [demand, *vendors.values()]
+    return sum(map(len, bodies)), fingerprint(sha256(body).hexdigest() for body in bodies)
 
 
 @contextmanager
@@ -229,7 +243,8 @@ def once(count):
                         assert not store.db.execute(
                             "SELECT code FROM candidates GROUP BY code HAVING count(*)<>15 OR count(distinct batch)<>15 LIMIT 1"
                         ).fetchone()
-                        assert store.billing()["used"] == 150000
+                        billed = store.billing()["used"]
+                        assert billed == 150000
                         size = store.one("SELECT pg_database_size(current_database()) bytes")["bytes"]
                     return {
                         "run": org,
@@ -243,9 +258,12 @@ def once(count):
                         "first_code": page["rows"][0]["code"],
                         "last_code": tail["rows"][-1]["code"],
                         "bytes": len(demand) + sum(map(len, vendors.values())),
+                        "source_sha256": fingerprint(keys),
                         "rows": page["count"],
                         "reports": len(work["jobs"]),
                         "processed": sum(job["processed"] for job in status),
+                        "errors": sum(job["errors"] for job in status),
+                        "billed": billed,
                         "candidates": matrix["n"],
                         "db_bytes": size,
                         "workers": count,
@@ -257,36 +275,99 @@ def once(count):
                 objects.delete(org, digest)
 
 
-def summary(records: list[dict]) -> dict:
-    if (
-        len(records) != 20
-        or len({r["run"] for r in records}) != 20
-        or [row["index"] for row in records] != list(range(1, 21))
-    ):
-        raise ValueError("Нужны 20 независимых прогонов по порядку")
-    first = records[0]
-    for row in records:
+class Browser(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    version: str = Field(min_length=1)
+    shown: int
+    ms: PositiveInt
+
+
+class Measurement(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    run: str = Field(pattern=r"^pr10_[a-f0-9]{32}$")
+    index: PositiveInt
+    commit: str = Field(pattern=r"^[a-f0-9]{40}$")
+    modified: bool
+    workers: int = Field(ge=1, le=8)
+    platform: str = Field(min_length=1)
+    python: str = Field(min_length=1)
+    start: str
+    seconds: float = Field(gt=0)
+    uploads: float = Field(gt=0)
+    imports: float = Field(gt=0)
+    matrix: float = Field(gt=0)
+    browser_total: float = Field(gt=0)
+    browser: Browser
+    passed: bool = Field(alias="pass")
+    first_code: str
+    last_code: str
+    source_sha256: str
+    bytes: PositiveInt
+    db_bytes: PositiveInt
+    rows: int
+    reports: int
+    processed: int
+    errors: int
+    billed: int
+    candidates: int
+
+    def environment(self):
+        return self.commit, self.workers, self.python, self.platform, self.browser.version
+
+    def verify(self) -> datetime:
+        seed = self.run[-8:]
         if (
-            row["modified"] is not False
-            or any(row[k] != first[k] for k in ("commit", "workers", "python", "platform"))
-            or row["browser"]["version"] != first["browser"]["version"]
+            self.first_code != seed + "-0"
+            or self.last_code != seed + "-4999"
+            or (self.bytes, self.source_sha256) != source_manifest(seed)
         ):
-            raise ValueError("Нужны одинаковая версия, чистое дерево и один стенд")
+            raise ValueError("Файлы и коды матрицы не соответствуют прогону")
         if (
-            row["rows"],
-            row["reports"],
-            row["processed"],
-            row["candidates"],
-            row["browser"]["shown"],
-        ) != (5000, 15, 150000, 75000, 50):
-            raise ValueError("Матрица неполна")
-        seconds = row["seconds"]
-        if not isfinite(seconds) or seconds <= 0 or row["pass"] is not (seconds <= 600):
+            self.rows,
+            self.reports,
+            self.processed,
+            self.errors,
+            self.billed,
+            self.candidates,
+            self.browser.shown,
+        ) != (5000, 15, 150000, 0, 150000, 75000, 50):
+            raise ValueError("Матрица неполна или расходится с учётом")
+        start = datetime.fromisoformat(self.start)
+        elapsed = self.uploads + self.imports + self.matrix + self.browser_total
+        if (
+            start.utcoffset() != timedelta(0)
+            or abs(elapsed - self.seconds) > 0.003 + 1e-9
+            or self.browser.ms > self.browser_total * 1000 + 2
+            or self.passed != (self.seconds <= 600)
+        ):
             raise ValueError("Неверное время или отметка результата")
-    times = sorted(r["seconds"] for r in records)
-    passed = sum(1 for r in records if r["pass"])
+        return start
+
+
+def summary(records: list[dict]) -> dict:
+    if len(records) != 20:
+        raise ValueError("Нужны 20 независимых прогонов по порядку")
+    rows = [Measurement.model_validate(row) for row in records]
+    first = rows[0]
+    seen = set()
+    previous_start = None
+    previous_seconds = 0.0
+    for index, row in enumerate(rows, start=1):
+        if row.modified or row.environment() != first.environment():
+            raise ValueError("Нужны одинаковая версия, чистое дерево и один стенд")
+        start = row.verify()
+        if row.index != index or row.source_sha256 in seen:
+            raise ValueError("Пропуск или повтор испытания")
+        if previous_start and (start - previous_start).total_seconds() + 0.001 < previous_seconds:
+            raise ValueError("Прогоны пересекаются во времени")
+        previous_start, previous_seconds = start, row.seconds
+        seen.add(row.source_sha256)
+    times = sorted(r.seconds for r in rows)
+    passed = sum(1 for r in rows if r.passed)
     return {
-        "commit": first["commit"],
+        "commit": first.commit,
         "count": len(times),
         "passed": passed,
         "target_met": passed >= 19,

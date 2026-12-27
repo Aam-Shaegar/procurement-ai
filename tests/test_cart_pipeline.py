@@ -155,3 +155,29 @@ def test_summary_respects_admission_rules(db, tenant, imports, expired, stock, e
     )
     assert plan.uncovered == ({"M8": 1200} if expected else {})
     assert bool(plan.rows) == (not expected)
+
+
+def test_summary_does_not_rescan_all_offers_per_line(db, tenant, imports):
+    buyer, _ = tenant
+    imports.enqueue(buyer, file_command(imports, buyer, workbook()))
+    assert ImportWorker(imports, SizeIndex).run(buyer.org)
+    with db.transaction(buyer.org) as store:
+        store.db.execute(
+            """INSERT INTO items(catalog,code,ordinal,body)
+            SELECT catalog,'X'||n,n,jsonb_set(body,'{code}',to_jsonb('X'||n))
+            FROM items CROSS JOIN generate_series(2,2501) n WHERE code='M8'"""
+        )
+        store.db.execute(
+            """INSERT INTO candidates(batch,catalog,code,offer,verdict,reason,model,rules)
+            SELECT batch,catalog,'X'||n,offer,verdict,reason,model,rules
+            FROM candidates CROSS JOIN generate_series(2,2500) n WHERE code='M8'"""
+        )
+        store.db.execute("SET LOCAL enable_hashjoin=off")
+        store.db.execute("SET LOCAL enable_mergejoin=off")
+        store.db.execute("SET LOCAL enable_material=off")
+        store.db.execute("SET LOCAL statement_timeout='5s'")
+        totals = store.summary(store.head("17"))
+        assert totals["total"] == 2501 and totals["disputed"] == 2500
+        assert totals["missing_price"] == 1
+        last = store.matrix("17", 2, "", "missing", "line", 0, 50)
+        assert last["count"] == 1 and last["rows"][0]["code"] == "X2501"
