@@ -327,6 +327,26 @@ export async function request(path: string, init: RequestInit = {}) {
   return response;
 }
 
+export async function saveWorkbook(path: string, name: string) {
+  const response = await request(path);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.message || "Выгрузка недоступна. Попробуйте ещё раз.");
+  }
+  const type = response.headers.get("content-type")?.split(";")[0];
+  if (
+    type !== "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  )
+    throw new Error(
+      "Сервер не вернул книгу Excel. Обновите страницу и повторите выгрузку.",
+    );
+  const anchor = document.createElement("a");
+  anchor.href = URL.createObjectURL(await response.blob());
+  anchor.download = name + ".xlsx";
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+}
+
 export async function api<T>(
   path: string,
   method = "GET",

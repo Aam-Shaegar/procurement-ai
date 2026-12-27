@@ -16,6 +16,7 @@ from psycopg_pool import PoolTimeout
 from procurement.adapters.auth import Passwords
 from procurement.adapters.files import S3, SheetReader
 from procurement.adapters.ranking import RemoteRanker, relevance, trial_configuration
+from procurement.adapters.results import period_workbook
 from procurement.adapters.solver import IntegerCart
 from procurement.adapters.spreadsheet import WorkbookExport
 from procurement.domain.quality import Trial
@@ -54,6 +55,7 @@ def assemble(database, objects, ranker, secret: str, trial: Trial | None = None)
         Exchange(database, WorkbookExport()),
         Operations(database),
         Settlement(database),
+        period_workbook,
         lambda: datetime.now(zone).date(),
     )
 

@@ -612,7 +612,10 @@ function Dashboard({
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
-    if (!isDetail) return;
+    if (!isDetail) {
+      inform("");
+      return;
+    }
     run(refresh);
     return () => {
       sequence.current++;

@@ -1,9 +1,9 @@
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 from typing import Protocol
 
+from procurement.domain.reporting import PeriodReport, bounds, results, summarize_period
 from procurement.domain.rules import move
 from procurement.domain.settlement import Acceptance, Reconciliation, reconcile, summarize
 from procurement.domain.types import Actor, Failure, Phase, Role
@@ -19,6 +19,8 @@ class DeliveryStore(Protocol):
         self, actor: Actor, request_id: str, command: Acceptance, complete: bool
     ) -> None: ...
     def observations(self) -> dict: ...
+    def closed_orders(self, start: date, end: date) -> list[dict]: ...
+    def company_title(self) -> str: ...
 
 
 class DeliveryDatabase(Protocol):
@@ -85,6 +87,17 @@ class Settlement:
             store.check_actor(actor)
             return report(store, request_id)
 
+    def period(
+        self, actor: Actor, today: date, start: date | None = None, end: date | None = None
+    ) -> PeriodReport:
+        actor.require(Role.OWNER, Role.ANALYST, Role.ACCOUNTANT, Role.MANAGER)
+        start, end = bounds(today, start, end)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            name = store.company_title()
+            orders = store.closed_orders(start, end)
+        return summarize_period(name, today, start, end, orders)
+
     def analytics(self, actor: Actor) -> dict:
         actor.require(Role.OWNER, Role.ANALYST, Role.ACCOUNTANT, Role.MANAGER)
         with self.database.transaction(actor.org) as store:
@@ -96,22 +109,17 @@ class Settlement:
             grouped = quantities.setdefault(order["unit"], {"missing": 0, "excess": 0})
             for key in ("missing", "excess"):
                 grouped[key] += int(order[key])
-        qualified = [
-            r for r in orders if r["baseline"] is not None and not r["missing"] and not r["excess"]
-        ]
-        savings = (
-            sum((r["baseline"] - r["actual"] for r in qualified), Decimal(0)) if qualified else None
-        )
+        totals = results(orders)
         return {
             **facts,
-            "completed": len(orders),
-            "comparable": len(qualified),
-            "realized": savings,
-            "actual": sum((r["actual"] for r in orders), Decimal(0)),
+            "completed": totals.completed,
+            "comparable": totals.comparable,
+            "realized": totals.savings,
+            "actual": totals.actual,
             "missing": quantities.get("шт", {}).get("missing", 0),
             "excess": quantities.get("шт", {}).get("excess", 0),
             "by_unit": quantities,
-            "late": sum(int(r["late"]) for r in orders),
+            "late": totals.late,
             "currency": "RUB",
             "manual_ratio": facts["manual"] / facts["pairs"] if facts["pairs"] else None,
             "correction_ratio": facts["amended"] / facts["manual"] if facts["manual"] else None,

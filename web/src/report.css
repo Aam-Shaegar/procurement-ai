@@ -1,0 +1,173 @@
+.report-switch {
+  display: inline-flex;
+  background: #e6eeea;
+  border-radius: 12px;
+  padding: 4px;
+  gap: 2px;
+}
+.report-switch button {
+  min-height: 34px;
+  padding: 5px 16px;
+  background: transparent;
+  color: #485e56;
+  border-color: transparent;
+}
+.report-switch button[aria-pressed="true"],
+.report-switch button[aria-pressed="true"]:hover:not(:disabled) {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 1px 3px #18342a12;
+}
+.report-form {
+  display: grid;
+  padding-block: 18px 14px;
+  gap: 13px;
+}
+.report-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.report-controls label {
+  width: 180px;
+  max-width: 100%;
+}
+.report-controls .workbook {
+  margin-left: auto;
+}
+.report-controls button {
+  min-height: 41px;
+}
+.report-form .pills {
+  padding: 0;
+  flex-wrap: wrap;
+}
+.report-form .pills button {
+  color: #516760;
+}
+.report-kpis strong,
+.report-title h2,
+.comparison b {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.kpis .overrun {
+  background: #fdf2ed;
+  border-color: #f2d9d2;
+}
+.kpis .overrun strong,
+.kpis .overrun span,
+.monthly .negative {
+  color: #9c4126;
+}
+.monthly {
+  overflow: hidden;
+}
+.monthly th:not(:first-child),
+.monthly td:not(:first-child) {
+  text-align: right;
+}
+.monthly td {
+  vertical-align: middle;
+}
+.monthly .bar-col {
+  width: 26%;
+  min-width: 135px;
+}
+.monthly th.bar-col {
+  text-align: left;
+}
+.monthly td:first-child {
+  text-transform: capitalize;
+  font-weight: 600;
+}
+.report-bars {
+  display: grid;
+  gap: 3px;
+  background: repeating-linear-gradient(
+    to right,
+    #e6eeea 0 1px,
+    transparent 1px 25%
+  );
+  border-right: 1px solid #e6eeea;
+}
+.report-bars div {
+  height: 7px;
+  border-radius: 0 3px 3px 0;
+}
+.monthly th i {
+  display: inline-block;
+  margin-right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.plan-key {
+  background: #92acbd;
+}
+.fact-key {
+  background: var(--accent);
+}
+@media (max-width: 1040px) {
+  .monthly .bar-col {
+    min-width: 80px;
+  }
+  .monthly td,
+  .monthly th {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 710px) {
+  .report-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .report-controls label {
+    width: auto;
+    min-width: 0;
+  }
+  .report-controls input {
+    min-width: 0;
+    padding-inline: 6px;
+    font-size: 13px;
+    width: 100%;
+  }
+  .report-controls button {
+    margin: 0;
+    width: 100%;
+    padding-inline: 7px;
+  }
+  .report-form .pills {
+    gap: 2px;
+  }
+  .report-form .pills button {
+    font-size: 11px;
+    padding-inline: 6px;
+  }
+  .report-title {
+    gap: 5px;
+  }
+  .monthly .bar-col {
+    display: none;
+  }
+  .monthly td:first-child,
+  .monthly th:first-child {
+    position: sticky;
+    left: 0;
+    background: #f7f9f8;
+    box-shadow: 1px 0 var(--line);
+  }
+  .monthly th:first-child {
+    z-index: 3;
+  }
+}
+@media (max-width: 365px) {
+  .report-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

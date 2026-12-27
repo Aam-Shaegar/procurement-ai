@@ -13,6 +13,7 @@ from pydantic_core import to_jsonable_python
 from procurement.domain.catalog import Assortment, Category
 from procurement.domain.company import Preferences, Supplier
 from procurement.domain.imports import ImportCommand, Layout, Terms
+from procurement.domain.reporting import PeriodReport
 from procurement.domain.settlement import Acceptance, Arrival
 from procurement.domain.types import Actor, Failure, Money, Policy, Receipt, Revision, Role, Warehouse
 from procurement.service.access import Access, ChangeCredentials, digest
@@ -333,6 +334,7 @@ class Services:
     exchange: Exchange
     operations: Operations
     settlement: Settlement
+    workbook: Callable[[PeriodReport], bytes]
     today: Callable[[], date]
 
 
@@ -459,6 +461,20 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.get("/analytics", response_model=view.Analytics)
     def analytics(actor: Signed):
         return response(services.settlement.analytics(actor))
+
+    @api.get("/analytics/period", response_model=PeriodReport)
+    def period(actor: Signed, start: date | None = None, end: date | None = None):
+        return response(services.settlement.period(actor, services.today(), start, end))
+
+    @api.get("/analytics/period.xlsx", response_class=Response, responses=WORKBOOK)
+    def period_xlsx(actor: Signed, start: date | None = None, end: date | None = None):
+        report = services.settlement.period(actor, services.today(), start, end)
+        name = f"procurement-{report.start}-{report.end}.xlsx"
+        return Response(
+            services.workbook(report),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename={name}"},
+        )
 
     @api.get("/acceptances", response_model=view.SettlementView)
     def report_arrivals(actor: Signed, request_id: Key):

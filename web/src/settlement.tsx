@@ -12,6 +12,7 @@ import {
   type Allocation,
 } from "./api";
 import { Loading, Modal } from "./common";
+import { PeriodReport } from "./report";
 
 type Actual = {
   code: string;
@@ -441,6 +442,26 @@ function amounts(data: Analytics, field: "missing" | "excess") {
 }
 
 export function Analytics() {
+  const [period, show] = useState(false);
+  return (
+    <>
+      <div className="between wrap">
+        <h1>Итоги закупок</h1>
+        <div className="report-switch" role="group" aria-label="Отчёт">
+          <button aria-pressed={!period} onClick={() => show(false)}>
+            Всё время
+          </button>
+          <button aria-pressed={period} onClick={() => show(true)}>
+            За период
+          </button>
+        </div>
+      </div>
+      {period ? <PeriodReport /> : <AllTime />}
+    </>
+  );
+}
+
+function AllTime() {
   const [data, set] = useState<Analytics>();
   const [error, fail] = useState("");
   const load = () =>
@@ -456,7 +477,7 @@ export function Analytics() {
   return (
     <>
       <div className="between wrap">
-        <h1>Итоги закупок</h1>
+        <p className="muted">Сводка с начала работы компании</p>
         <button onClick={load}>
           <RefreshCw />
           Обновить
@@ -480,7 +501,9 @@ export function Analytics() {
               <strong>{rub(data.actual)}</strong>
               <small>С доставкой и налогом</small>
             </article>
-            <article className="savings">
+            <article
+              className={Number(data.realized) < 0 ? "overrun" : "savings"}
+            >
               <span>Реализованная экономия</span>
               <strong>
                 {data.realized === null ? "—" : rub(data.realized)}

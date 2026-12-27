@@ -596,6 +596,46 @@ test("Собственная категория от настройки до п�
     lead.getByRole("button", { name: "Исправить приёмку" }),
   ).toBeVisible();
   await capture(lead, "catalog-acceptance");
+  await lead.goto("/#/analytics");
+  await expect(lead.getByText("Реализованная экономия")).toBeVisible();
+  await lead.getByRole("button", { name: "За период" }).click();
+  const table = lead.getByRole("table", { name: "План и факт по месяцам" });
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(lead.locator(".toast")).toHaveCount(0);
+  await expect(
+    lead.getByText("Фактические расходы").locator(".."),
+  ).toContainText(/2\s*100/);
+  await lead.getByLabel("Показать пустые месяцы").check();
+  await expect(table.getByRole("row")).toHaveCount(13);
+  await capture(lead, "report-mobile");
+  await lead.getByRole("button", { name: "Прошлый месяц" }).click();
+  await expect(
+    lead.getByText("В этот период нет закрытых заявок"),
+  ).toBeVisible();
+  await lead.getByRole("button", { name: "Этот месяц" }).click();
+  await expect(table).toBeVisible();
+  const start = lead.getByLabel("Начало периода");
+  const end = lead.getByLabel("Конец периода");
+  const today = await end.inputValue();
+  await start.fill("1990-01-01");
+  await expect(
+    lead.getByRole("button", { name: "Скачать Excel" }),
+  ).toBeDisabled();
+  await lead.getByRole("button", { name: "Показать", exact: true }).click();
+  await expect(lead.getByRole("alert")).toContainText("60 календарных месяцев");
+  await start.fill(today);
+  await lead.locator(".report-form button[type=submit]").click();
+  await expect(lead.getByRole("alert")).toHaveCount(0);
+  const book = lead.waitForEvent("download");
+  await lead.getByRole("button", { name: "Скачать Excel" }).click();
+  expect((await book).suggestedFilename()).toContain(today + "-" + today);
+  expect(await (await book).failure()).toBeNull();
+  await buyer.goto("/#/analytics");
+  await buyer.getByRole("button", { name: "За период" }).click();
+  await expect(
+    buyer.getByRole("table", { name: "План и факт по месяцам" }),
+  ).toBeVisible();
+  await capture(buyer, "report-wide");
   for (const page of [buyer, lead]) {
     expect(
       await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),

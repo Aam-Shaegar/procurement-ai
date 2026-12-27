@@ -1,3 +1,5 @@
+from datetime import date
+
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
@@ -108,12 +110,23 @@ class SettlementRepository(OperationsRepository):
          (SELECT count(*) FROM (SELECT DISTINCT c.offer,c.code FROM candidates c JOIN jobs j ON j.id=c.batch WHERE j.state='done') known) pairs,
          (SELECT count(*) FROM (SELECT offer,code FROM reviews GROUP BY offer,code HAVING count(DISTINCT verdict)>1 OR bool_or(verdict='undo')) changed) amended,
          (SELECT count(*) FROM reviews WHERE verdict='undo') corrections""")
-        stats["orders"] = self.db.execute(
+        stats["orders"] = self.closed_orders(date.min, date.max)
+        return stats
+
+    def company_title(self) -> str:
+        return self.one("SELECT name FROM organizations WHERE org=%s", (self.org,))["name"]
+
+    def closed_orders(self, start: date, end: date) -> list[dict]:
+        return self.db.execute(
             TOTALS
-            + """SELECT e.baseline,coalesce(q.definition->>'unit','шт') unit,sum(a.actual) actual,sum(a.missing) missing,
+            + """SELECT max(f.recorded)::date closed,e.planned,e.baseline,
+            coalesce(q.definition->>'unit','шт') unit,sum(a.actual) actual,sum(a.missing) missing,
             sum(a.excess) excess,sum(a.late) late FROM estimates e JOIN drafts d ON d.export_id=e.id """
             + LATEST
-            + """ JOIN requests q ON q.id=e.request_id WHERE q.phase='received'
-            GROUP BY e.id,e.baseline,q.definition->>'unit' HAVING count(*)=count(a.id)"""
+            + """ LEFT JOIN acceptances f ON f.draft=d.id AND f.version=1
+            JOIN requests q ON q.id=e.request_id WHERE q.phase='received'
+            GROUP BY e.id,e.planned,e.baseline,q.definition->>'unit'
+            HAVING count(*)=count(a.id) AND count(*)=count(f.id)
+            AND max(f.recorded)::date BETWEEN %s AND %s""",
+            (start, end),
         ).fetchall()
-        return stats

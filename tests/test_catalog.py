@@ -417,6 +417,25 @@ def test_company_custom_category_through_xlsx_and_receipt(enrollment, db, monkey
     assert (
         results["by_unit"] == {"м": {"missing": 0, "excess": 0}} and Decimal(results["realized"]) == 400
     )
+    period = "/v1/analytics/period"
+    today = str(services.today())
+    params = {"start": today, "end": today}
+    for extension in ("", ".xlsx"):
+        assert buyer.get(period + extension).status_code == 403
+        assert owner.get(period + extension, params={"start": today}).status_code == 422
+    analyst = staff(owner, browser, "totals", ["analyst"], "none")
+    response = analyst.get(period, params=params).raise_for_status()
+    data = response.json()
+    assert data["company"] == "После переименования"
+    assert len(data["months"]) == 1 and data["months"][0]["totals"] == data["totals"]
+    assert Decimal(data["totals"]["savings"]) == 400
+    document = analyst.get(period + ".xlsx", params=params).raise_for_status()
+    summary = load_workbook(BytesIO(document.content))
+    assert summary.active["A1"].value == data["company"]
+    assert summary["По месяцам"]["K2"].value == 400
+    all_cells = str([row for sheet in summary for row in sheet.values])
+    for secret in ["Завод", packet["id"], fact["reference"], pairs["W3"]["offer"]["id"]]:
+        assert secret not in response.text and secret not in all_cells
 
 
 def test_catalog_normalizes_composed_unicode_in_schema_and_cells():

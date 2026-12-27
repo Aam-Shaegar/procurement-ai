@@ -3,7 +3,7 @@ import { Download, FileSpreadsheet, RefreshCw, Send } from "lucide-react";
 import {
   api,
   has,
-  request as cabinetRequest,
+  saveWorkbook,
   version,
   when,
   type Context,
@@ -117,19 +117,12 @@ export function Transfer({ ctx }: { ctx: Context }) {
         scenario,
         ...(supplier ? { supplier } : {}),
       });
-      const response = await cabinetRequest("/orders.xlsx?" + query);
-      if (!response.ok)
-        throw new Error(
-          (await response.json()).message || "Выгрузка недоступна",
-        );
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await response.blob());
-      a.download =
+      await saveWorkbook(
+        "/orders.xlsx?" + query,
         ["Заказ", request.id, request.number, supplier]
           .filter(Boolean)
-          .join("-") + ".xlsx";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          .join("-"),
+      );
     });
   return (
     <section className="card panel stack">

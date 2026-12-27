@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { request, type Head } from "./api";
+import { saveWorkbook, type Head } from "./api";
 
 export function TemplateDownload({
   category,
@@ -26,18 +26,10 @@ export function TemplateDownload({
           ? { request_id: source.id, revision: String(source.number) }
           : {}),
       });
-      const response = await request("/templates.xlsx?" + query);
-      if (!response.ok)
-        throw new Error((await response.json()).message || "Бланк недоступен");
-      const anchor = document.createElement("a");
-      anchor.href = URL.createObjectURL(await response.blob());
-      anchor.download =
-        (demand ? "Потребность" : "Прайс") +
-        "-" +
-        (source?.id ?? category) +
-        ".xlsx";
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+      await saveWorkbook(
+        "/templates.xlsx?" + query,
+        (demand ? "Потребность" : "Прайс") + "-" + (source?.id ?? category),
+      );
     } catch (e) {
       fail((e as Error).message);
     } finally {
