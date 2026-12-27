@@ -258,7 +258,11 @@ export function ReviewPanel({
               Правила {data.evidence.rules} ·{" "}
               {data.mode === "shadow"
                 ? "Модель проверяется без влияния на допуск"
-                : "Действуют правила и экспертные связи"}
+                : data.mode === "trial"
+                  ? "Модель изменила только порядок предложений"
+                  : data.mode === "unavailable"
+                    ? "Модель недоступна. Новые пары проверяет эксперт"
+                    : "Действуют правила и экспертные связи"}
             </p>
             {has(user, "expert") &&
               !["sent", "exporting", "received"].includes(

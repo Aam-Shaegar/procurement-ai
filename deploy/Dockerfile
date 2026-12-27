@@ -21,7 +21,8 @@ COPY scripts/__init__.py scripts/start.py scripts/
 ENTRYPOINT ["/app/.venv/bin/python","-m","scripts.start"]
 FROM model_base AS training
 COPY --from=training_deps /app/.venv .venv/
-COPY procurement/ml/train.py procurement/ml/
+COPY procurement/ml/train.py procurement/ml/corpus.py procurement/ml/assessment.py procurement/ml/
+COPY procurement/service/__init__.py procurement/service/matching.py procurement/service/
 USER 10001:10001
 CMD ["training"]
 FROM model_base AS inference

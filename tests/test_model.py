@@ -7,13 +7,21 @@ import numpy as np
 import pytest
 
 from procurement.adapters.ranking import RemoteRanker, descriptor
+from procurement.domain.quality import wilson
 from procurement.domain.rules import judge
 from procurement.domain.types import Verdict
+from procurement.ml.corpus import synthetic, validate
 from procurement.ml.ranker import FEATURE_VERSION, features, load, predict
 from procurement.ml.server import create
-from procurement.ml.train import synthetic, train, validate, wilson
+from procurement.ml.train import coefficient, train
 from procurement.service.matching import SizeIndex
 from tests.test_domain import LINE, A, B, C
+
+
+def test_coefficient_precision():
+    assert coefficient(-7.371005219728986) == coefficient(-7.371005219729001)
+    assert coefficient(1e-14) == 0
+    assert coefficient(0.9901) != coefficient(0.9902)
 
 
 def test_pr03_pr05():

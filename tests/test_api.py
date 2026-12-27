@@ -6,7 +6,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
-import pyotp
 from cryptography.fernet import Fernet
 
 from procurement.adapters.ranking import RemoteRanker
@@ -14,6 +13,7 @@ from procurement.app import assemble, build
 from procurement.domain.types import Actor, Organization, Role, Warehouse
 from procurement.service.imports import ImportWorker
 from procurement.service.matching import SizeIndex
+from scripts.code import active_code
 
 
 def test_http_flow(db, imports):
@@ -59,7 +59,7 @@ def test_http_flow(db, imports):
                         "org": org,
                         "login": login,
                         "password": password,
-                        "otp": pyotp.TOTP(key).now(),
+                        "otp": active_code(key),
                     },
                 )
                 assert reply.status_code == 201, reply.text

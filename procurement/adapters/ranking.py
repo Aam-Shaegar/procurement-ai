@@ -1,14 +1,26 @@
+import hashlib
+import json
 import math
+import re
 from dataclasses import dataclass
 from uuid import uuid4
 
 import httpx
 from pydantic import TypeAdapter
 
+from procurement.domain.quality import Trial, approve_trial
 from procurement.domain.types import Line, Offer, Specification
-from procurement.ml.ranker import FEATURE_VERSION, features
+from procurement.ml.ranker import FEATURE_VERSION, features, retrieval_score
 
 SPEC = TypeAdapter(Specification)
+
+
+def trial_configuration(encoded: str, expected: str) -> Trial | None:
+    if not encoded and not expected:
+        return None
+    if hashlib.sha256(encoded.encode()).hexdigest() != expected:
+        raise ValueError("Не совпадает утверждённый манифест эксперимента")
+    return approve_trial(json.loads(encoded), FEATURE_VERSION)
 
 
 def descriptor(item: Line | Offer) -> dict:
@@ -22,13 +34,14 @@ def descriptor(item: Line | Offer) -> dict:
 
 def relevance(line: Line, offer: Offer) -> float:
     x = features(descriptor(line), descriptor(offer))
-    return 0.1 * x[0] + 0.45 * x[1] + 0.45 * x[2]
+    return retrieval_score(x)
 
 
 @dataclass(frozen=True)
 class RemoteRanker:
     url: str
     token: str
+    pinned: str = ""
 
     def score(self, line: Line, offers: list[Offer]) -> tuple[str, dict[str, float]]:
         if not self.url or not offers:
@@ -52,11 +65,15 @@ class RemoteRanker:
             scores = {row["offer"]: float(row["score"]) for row in output["pairs"]}
             if (
                 output["request_id"] != key
+                or (self.pinned and output["artifact"] != self.pinned)
+                or len(output["pairs"]) != len(offers)
+                or any(type(row["score"]) not in (int, float) for row in output["pairs"])
                 or set(scores) != {o.id for o in offers}
                 or not all(math.isfinite(p) and 0 <= p <= 1 for p in scores.values())
                 or not isinstance(output["model_version"], str)
+                or not re.fullmatch(r"rank-[0-9a-f]{12}", output["model_version"])
             ):
                 raise ValueError("Несовместимый ответ модели")
             return output["model_version"], scores
-        except httpx.HTTPError, ValueError, TypeError, KeyError:
+        except httpx.HTTPError, ValueError, TypeError, KeyError, OverflowError:
             return "unavailable", {}

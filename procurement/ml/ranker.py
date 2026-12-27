@@ -75,6 +75,10 @@ def features(a: dict, b: dict) -> list[float]:
     return [*values, known / (len(FEATURES) - 4)]
 
 
+def retrieval_score(values: list[float]) -> float:
+    return 0.1 * values[0] + 0.45 * values[1] + 0.45 * values[2]
+
+
 def probability(logit: np.ndarray) -> np.ndarray:
     return 1 / (1 + np.exp(-np.clip(logit, -40, 40)))
 
@@ -97,9 +101,18 @@ def load(path: Path, expected: str) -> dict:
         raise ValueError("Несовместимые признаки")
     if (
         not all(
-            math.isfinite(x) for x in [*model["weights"], model["scale"], model["shift"], model["bias"]]
+            type(x) in (float, int) and math.isfinite(x)
+            for x in [
+                *model["weights"],
+                model["scale"],
+                model["shift"],
+                model["bias"],
+                model["threshold"],
+            ]
         )
         or model["scale"] <= 0
+        or not 0 <= model["threshold"] <= 1
+        or not re.fullmatch(r"rank-[0-9a-f]{12}", model["version"])
     ):
         raise ValueError("Некорректные веса")
     return model

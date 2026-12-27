@@ -17,7 +17,7 @@ STORAGE = {
 }
 CORE = {"DATABASE_URL", "APP_ZONE"}
 ALLOWED = {
-    "api": CORE | STORAGE | {"MFA_KEY", "ML_URL", "ML_TOKEN"},
+    "api": CORE | STORAGE | {"MFA_KEY", "ML_URL", "ML_TOKEN", "ML_TRIAL", "ML_TRIAL_SHA256"},
     "worker": CORE | STORAGE | {"WORKER_ORGS"},
     "migrate": {"MIGRATION_URL"},
     "admin": CORE | {"MFA_KEY"},

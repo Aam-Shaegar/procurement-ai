@@ -1,9 +1,12 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from time import monotonic
 from typing import Protocol
 
 from procurement.domain.prices import Price, compare
+from procurement.domain.quality import Trial
 from procurement.domain.rules import judge
 from procurement.domain.types import Actor, Failure, Line, Offer, Pair, Phase, Role, Verdict
 from procurement.service.ports import PairRanker, RequestRepository, Snapshot
@@ -23,7 +26,14 @@ class Reviews(RequestRepository, Protocol):
         self, actor: Actor, snapshot: Snapshot, choices: list[tuple[Line, Offer, Review]]
     ) -> int: ...
     def prediction(
-        self, actor: Actor, request_id: str, revision: int, code: str, model: str, scores: dict
+        self,
+        actor: Actor,
+        request_id: str,
+        revision: int,
+        code: str,
+        model: str,
+        scores: dict,
+        monitoring: dict,
     ) -> None: ...
     def history_prices(self, request_id: str, warehouse: str, line: Line) -> dict[int, list[Price]]: ...
     def evidence(self, request_id: str, code: str, ids: list[str]) -> dict: ...
@@ -38,6 +48,7 @@ class ReviewService:
     database: ReviewDatabase
     ranker: PairRanker
     relevance: Callable[[Line, Offer], float]
+    trial: Trial | None = None
 
     def match(self, actor: Actor, request_id: str, revision: int, code: str) -> dict:
         actor.require(Role.EXPERT, Role.BUYER, Role.MANAGER)
@@ -48,7 +59,7 @@ class ReviewService:
             if not line:
                 raise Failure("Нет такой позиции", 404)
             pairs = store.line_pairs(snapshot, [code])
-            selected = sorted(pairs, key=lambda p: -self.relevance(line, p.offer))[:100]
+            selected = sorted(pairs, key=lambda p: (-self.relevance(line, p.offer), p.offer.id))[:100]
             evidence = store.evidence(request_id, code, [p.offer.id for p in selected])
             history = store.history_prices(request_id, snapshot.revision.warehouse, line)
         evidence["prices"] = {
@@ -56,16 +67,41 @@ class ReviewService:
             for p in selected
             if p.offer.price and p.offer.price.currency == "RUB" and p.offer.spec == line.spec
         }
+        started = monotonic()
         model, scores = self.ranker.score(line, [p.offer for p in selected])
+        elapsed = round((monotonic() - started) * 1000, 3)
+        mode = "shadow" if scores else model
+        original = [p.offer.id for p in selected]
+        ticket = None
+        if scores and self.trial and self.trial.includes(actor.org, model, datetime.now(UTC)):
+            mode = "trial"
+            ticket = self.trial.ticket
+            selected.sort(key=lambda pair: -scores[pair.offer.id])
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
-            store.prediction(actor, request_id, revision, code, model, scores)
+            store.load_revision(request_id, revision, True)
+            store.prediction(
+                actor,
+                request_id,
+                revision,
+                code,
+                model,
+                scores,
+                {
+                    "mode": mode,
+                    "ms": elapsed,
+                    "catalog": snapshot.catalog,
+                    "before": original,
+                    "shown": [p.offer.id for p in selected],
+                    "ticket": ticket,
+                },
+            )
         return {
             "line": line,
             "pairs": selected,
             "count": len(pairs),
             "evidence": evidence,
-            "mode": "shadow" if scores else model,
+            "mode": mode,
             "model": model,
         }
 

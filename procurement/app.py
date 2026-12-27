@@ -15,9 +15,10 @@ from psycopg_pool import PoolTimeout
 
 from procurement.adapters.auth import Passwords
 from procurement.adapters.files import S3, SheetReader
-from procurement.adapters.ranking import RemoteRanker, relevance
+from procurement.adapters.ranking import RemoteRanker, relevance, trial_configuration
 from procurement.adapters.solver import IntegerCart
 from procurement.adapters.spreadsheet import WorkbookExport
+from procurement.domain.quality import Trial
 from procurement.domain.types import Failure
 from procurement.repository.base import Database
 from procurement.repository.settlement import SettlementRepository
@@ -37,14 +38,14 @@ from procurement.service.settlement import Settlement
 from procurement.transport.api import Services, router
 
 
-def assemble(database, objects, ranker, secret: str) -> Services:
+def assemble(database, objects, ranker, secret: str, trial: Trial | None = None) -> Services:
     zone = ZoneInfo(os.getenv("APP_ZONE", "Europe/Moscow"))
     return Services(
         Access(database, Passwords(secret)),
         Cabinet(database),
         RequestsService(database),
         Imports(database, objects, SheetReader()),
-        ReviewService(database, ranker, relevance),
+        ReviewService(database, ranker, relevance, trial),
         Calculations(database, CalculateCart(database, IntegerCart())),
         ApproveScenario(database),
         Exchange(database, WorkbookExport()),
@@ -147,10 +148,15 @@ def build(database, objects, services: Services, secure: bool = True) -> FastAPI
 
 def create() -> FastAPI:
     database, objects = dependencies()
-    ranker = RemoteRanker(os.getenv("ML_URL", ""), os.getenv("ML_TOKEN", ""))
+    trial = trial_configuration(os.getenv("ML_TRIAL", ""), os.getenv("ML_TRIAL_SHA256", ""))
+    ranker = RemoteRanker(
+        os.getenv("ML_URL", ""), os.getenv("ML_TOKEN", ""), trial.artifact if trial else ""
+    )
     secure = secure_mode()
     if ranker.url:
         endpoint(ranker.url)
         if len(ranker.token) < 24:
             raise ValueError("Задайте ключ авторизации ML")
-    return build(database, objects, assemble(database, objects, ranker, os.environ["MFA_KEY"]), secure)
+    return build(
+        database, objects, assemble(database, objects, ranker, os.environ["MFA_KEY"], trial), secure
+    )

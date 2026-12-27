@@ -65,13 +65,27 @@ class ReviewRepository(ImportRepository):
         return {"rows": rows, "history": history, "rules": RULES}
 
     def prediction(
-        self, actor: Actor, request_id: str, revision: int, code: str, model: str, scores: dict
+        self,
+        actor: Actor,
+        request_id: str,
+        revision: int,
+        code: str,
+        model: str,
+        scores: dict,
+        monitoring: dict,
     ) -> None:
         self.event(
             actor.user,
             "prediction",
             request_id,
-            {"revision": revision, "code": code, "model": model, "scores": scores, "rules": RULES},
+            {
+                "revision": revision,
+                "code": code,
+                "model": model,
+                "scores": scores,
+                "rules": RULES,
+                "monitoring": monitoring,
+            },
         )
 
     def record_reviews(

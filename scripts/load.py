@@ -12,7 +12,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import psycopg
-import pyotp
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from psycopg import sql
@@ -22,6 +21,7 @@ from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build, dependencies
 from procurement.domain.types import Actor, Organization, Role, Warehouse
 from procurement.repository.migrate import migrate
+from scripts.code import active_code
 
 SUPPLIERS = [f"V{i:02}" for i in range(1, 16)]
 
@@ -101,7 +101,7 @@ def once(count):
                         "org": org,
                         "login": owner.user,
                         "password": password,
-                        "otp": pyotp.TOTP(seed).now(),
+                        "otp": active_code(seed),
                     },
                 ).raise_for_status()
                 due = (services.today() + timedelta(days=14)).isoformat()

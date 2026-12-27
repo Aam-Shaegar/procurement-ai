@@ -1,15 +1,11 @@
 import os
-import socket
 import subprocess
-import threading
-import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import uvicorn
 from cryptography import x509
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes, serialization
@@ -19,6 +15,7 @@ from fastapi import Response
 from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build
 from tests.onec.metadata import create
+from tests.serve import serve
 from tests.test_domain import TODAY
 from tests.test_exchange import accounts, split_purchase
 from tests.test_settlement import approved_baseline
@@ -64,34 +61,10 @@ def certificate(directory):
 @contextmanager
 def local_api(directory, app):
     certificate(directory)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        server = uvicorn.Server(
-            uvicorn.Config(
-                app,
-                host="127.0.0.1",
-                port=port,
-                access_log=False,
-                lifespan="off",
-                log_level="error",
-                ssl_certfile=str(directory / "site.crt"),
-                ssl_keyfile=str(directory / "site.key"),
-            )
-        )
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-        thread.start()
-        try:
-            for _ in range(100):
-                if server.started:
-                    break
-                time.sleep(0.05)
-            assert server.started
-            yield port
-        finally:
-            server.should_exit = True
-            thread.join(10)
-            assert not thread.is_alive()
+    with serve(
+        app, ssl_certfile=str(directory / "site.crt"), ssl_keyfile=str(directory / "site.key")
+    ) as port:
+        yield port
 
 
 def platform(root):
