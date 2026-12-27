@@ -437,3 +437,226 @@
   width: 14px;
   height: 14px;
 }
+
+.permissions {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 18px;
+  background: #f6f9f8;
+}
+.permission-status {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.permission-status svg {
+  color: var(--accent);
+  margin-top: 2px;
+}
+.permissions p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.permissions details {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.permission-details {
+  margin: 10px 0;
+}
+.permission-details div {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.covered {
+  color: var(--accent);
+}
+.uncovered {
+  color: #994913;
+}
+.preset-list h3,
+.permission-choices legend {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 610;
+  letter-spacing: -0.02em;
+}
+.preset-list button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #ebf8f1;
+  color: var(--accent);
+}
+.permission-choices {
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+.permission-choices .formgrid {
+  gap: 8px;
+}
+.permission-choices label.check {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 11px;
+  font-weight: 570;
+  cursor: pointer;
+  gap: 12px;
+}
+.permission-choices label:has(input:checked) {
+  border-color: #9dcabb;
+  background: #f1faf6;
+}
+.permission-choices small {
+  color: var(--muted);
+  font-weight: 425;
+  display: block;
+  margin-top: 2px;
+}
+@media (max-width: 640px) {
+  .permission-choices .formgrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.guide .search {
+  width: 100%;
+  flex: none;
+}
+.guide .search input {
+  width: 100%;
+}
+.guide details {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.guide summary {
+  font-weight: 610;
+  color: var(--ink);
+  font-size: 15px;
+}
+.guide details[open] summary {
+  color: var(--accent);
+}
+.guide ol {
+  margin: 14px 0 0;
+  padding-left: 25px;
+}
+.guide li {
+  margin: 9px 0;
+  line-height: 1.65;
+  color: #36544f;
+  padding-left: 5px;
+}
+.guide li::marker {
+  font-weight: 610;
+  color: var(--accent);
+}
+.filter-warning {
+  padding: 8px 18px;
+}
+.first-order {
+  padding: clamp(24px, 5vw, 66px);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  background: radial-gradient(ellipse at 50% 0, #eff9f3, transparent 70%);
+}
+.first-order > svg {
+  background: #d7eee3;
+  color: var(--accent);
+  width: 56px;
+  height: 56px;
+  padding: 14px;
+  border-radius: 17px;
+}
+.first-order p {
+  max-width: 46ch;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.first-order .actions {
+  margin-top: 6px;
+  justify-content: center;
+}
+.first-order .actions button.link {
+  display: inline-flex;
+  justify-content: center;
+  min-height: 36px;
+  color: var(--accent);
+}
+.first-steps,
+.first-steps span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.first-steps {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 20px;
+  padding-block: 10px;
+  font-size: 13px;
+  color: #32564f;
+}
+.first-steps b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #cfe7de;
+  color: var(--accent);
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+.desk header .org {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(33vw, 440px);
+  white-space: nowrap;
+}
+.desk header > .actions:first-child {
+  min-width: 0;
+}
+.desk header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+aside .drawer-close {
+  position: absolute;
+  width: 38px;
+  right: 4px;
+  top: 15px;
+  padding: 8px;
+  justify-content: center;
+}
+.open aside .brand {
+  padding: 18px 12px;
+  font-size: 16px;
+}
+@media (max-width: 690px) {
+  .first-steps {
+    display: grid;
+    gap: 10px;
+  }
+  .first-order .actions {
+    flex-direction: column;
+  }
+  .desk header .actions {
+    gap: 3px;
+  }
+  .desk header .actions:nth-child(2) {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 390px) {
+  .desk header .link + svg,
+  .desk header .link {
+    display: none;
+  }
+}

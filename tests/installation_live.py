@@ -71,6 +71,8 @@ def test_lifecycle(tmp_path):
         with client(source) as owner:
             assert owner.get("/v1/me").status_code == 401
             assert owner.get("/third-party.json").status_code == 200
+            icon = owner.get("/mark.svg").raise_for_status()
+            assert icon.content == (ROOT / "web/public/mark.svg").read_bytes()
             seed = owner.post("/v1/enrollments/prepare", json=dict(code=code)).raise_for_status().json()
             body = dict(
                 code=code,

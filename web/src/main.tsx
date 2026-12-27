@@ -4,11 +4,11 @@ import { Security } from "./security";
 import {
   ArrowRight,
   ChartColumnIncreasing,
-  Boxes,
   Calculator,
   CalendarDays,
   ChartNoAxesCombined,
   Check,
+  CircleHelp,
   ChevronRight,
   ClipboardCheck,
   CloudUpload,
@@ -55,6 +55,9 @@ import {
 } from "./scenarios";
 import { Admin, Support } from "./settings";
 import { Enrollment } from "./enrollment";
+import { FirstOrder, Guide } from "./guide";
+import { filterValue, saveFilter, useResults } from "./filters";
+import { Shipment } from "./illustration";
 import "./style.css";
 import "./company.css";
 
@@ -87,10 +90,7 @@ function Login({
       <section className="entryart">
         <Brand />
         <div>
-          <div className="technical">
-            <Boxes strokeWidth={0.75} />
-            <span>Закупки · Снабжение</span>
-          </div>
+          <Shipment />
           <h1>
             Сверка прайсов
             <br />и расчёт закупки
@@ -100,7 +100,7 @@ function Login({
             заказ с руководителем.
           </p>
         </div>
-        <small>Рабочее пространство снабжения</small>
+        <small>Рабочее пространство отдела снабжения</small>
       </section>
       <main>
         {activation ? (
@@ -124,13 +124,23 @@ function Login({
               <input
                 name="org"
                 autoComplete="organization"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={64}
                 required
                 placeholder="Код организации"
               />
             </label>
             <label>
               Логин
-              <input name="login" required autoComplete="username" />
+              <input
+                name="login"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={96}
+                required
+                autoComplete="username"
+              />
             </label>
             <label>
               Пароль
@@ -139,6 +149,7 @@ function Login({
                 type="password"
                 required
                 autoComplete="current-password"
+                maxLength={256}
               />
             </label>
             <label>
@@ -179,48 +190,48 @@ function Login({
 }
 
 type Go = Context["go"];
-function Queue({ user, go }: { user: Profile; go: Go }) {
-  const [rows, setRows] = useState<(Head & Summary)[]>();
+function Queue({
+  user,
+  go,
+  guide,
+}: {
+  user: Profile;
+  go: Go;
+  guide: () => void;
+}) {
   const [create, newRequest] = useState(false);
   const [search, find] = useState("");
   const key = JSON.stringify([user.actor.org, user.actor.user]);
-  const [warehouse, place] = useState(
-    localStorage.getItem(key + "warehouse") || "",
-  );
-  const [state, stage] = useState(localStorage.getItem(key + "phase") || "");
+  const [warehouse, place] = useState(() => {
+    const saved = filterValue(key + "warehouse");
+    return user.warehouses.some((w) => w.id === saved) ? saved : "";
+  });
+  const [state, stage] = useState(() => {
+    const saved = filterValue(key + "phase");
+    return Object.hasOwn(phase, saved) ? saved : "";
+  });
   const [offset, setOffset] = useState(0);
-  const [error, fail] = useState("");
+  const {
+    data: rows,
+    error,
+    retry,
+  } = useResults<(Head & Summary)[]>(
+    "/requests?" +
+      new URLSearchParams({
+        warehouse,
+        phase: state,
+        search,
+        offset: String(offset),
+      }),
+    search ? 180 : 0,
+  );
+  const [unsaved, warn] = useState(false);
   useEffect(() => {
-    localStorage.setItem(key + "warehouse", warehouse);
-    localStorage.setItem(key + "phase", state);
-    const ctrl = new AbortController();
-    const timer = setTimeout(
-      () =>
-        api<(Head & Summary)[]>(
-          "/requests?" +
-            new URLSearchParams({
-              warehouse,
-              phase: state,
-              search,
-              offset: String(offset),
-            }),
-          "GET",
-          undefined,
-          ctrl.signal,
-        )
-          .then((result) => {
-            if (!ctrl.signal.aborted) setRows(result);
-          })
-          .catch((e) => {
-            if (!ctrl.signal.aborted) fail(e.message);
-          }),
-      150,
+    warn(
+      !saveFilter(key + "warehouse", warehouse) ||
+        !saveFilter(key + "phase", state),
     );
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [key, warehouse, state, search, offset]);
+  }, [key, warehouse, state]);
   return (
     <>
       <div className="pagehead">
@@ -282,11 +293,38 @@ function Queue({ user, go }: { user: Profile; go: Go }) {
             </select>
           </div>
         </div>
-        {error && <p className="error">{error}</p>}
-        {!rows ? (
+        {unsaved && (
+          <p className="filter-warning muted">
+            Браузер ограничил память вкладки. При обновлении фильтры сбросятся.
+          </p>
+        )}
+        {error ? (
+          <div role="alert" className="error context wrap">
+            <span>{error}</span>
+            <button onClick={retry}>Повторить загрузку</button>
+          </div>
+        ) : !rows ? (
           <Loading />
-        ) : rows.length === 0 ? (
-          <Empty>Заявок по этим условиям пока нет</Empty>
+        ) : !rows.length && !(warehouse || state || search || offset) ? (
+          <FirstOrder
+            user={user}
+            settings={() => go("settings", "")}
+            guide={guide}
+          />
+        ) : !rows.length ? (
+          <Empty>
+            Заявки не найдены{" "}
+            <button
+              onClick={() => {
+                place("");
+                stage("");
+                find("");
+                setOffset(0);
+              }}
+            >
+              Сбросить фильтры
+            </button>
+          </Empty>
         ) : (
           <div className="scroll">
             <table className="queue">
@@ -463,6 +501,9 @@ function Dashboard({
   const [hash, setHash] = useState(location.hash);
   const [work, setWork] = useState<Workspace>();
   const [menu, toggle] = useState(false);
+  const [guide, help] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const [notice, inform] = useState("");
@@ -500,7 +541,7 @@ function Dashboard({
   const [, rawPage, rawId] = hash.split("/");
   const id = rawId && !/%(?![a-f0-9]{2})/i.test(rawId) ? safeId(rawId) : "";
   const page =
-    ([...base, ...pages].some(([key]) => key === rawPage)
+    ([...base, ...(id ? pages : [])].some(([key]) => key === rawPage)
       ? rawPage
       : base[0]?.[0]) || "none";
   const isDetail = pages.some(([k]) => k === page) && !!id;
@@ -528,6 +569,24 @@ function Dashboard({
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (!menu) return;
+    closer.current?.focus();
+    const desktop = window.matchMedia("(min-width: 971px)");
+    function dismiss() {
+      toggle(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") dismiss();
+    }
+    desktop.addEventListener("change", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      desktop.removeEventListener("change", dismiss);
+      document.removeEventListener("keydown", escape);
+      opener.current?.focus();
+    };
+  }, [menu]);
   useEffect(() => {
     const update = () => setHash(location.hash);
     window.addEventListener("hashchange", update);
@@ -561,6 +620,7 @@ function Dashboard({
     <button
       key={key}
       className={page === key ? "current" : ""}
+      aria-current={page === key ? "page" : undefined}
       onClick={() => go(key)}
     >
       <Icon />
@@ -576,10 +636,21 @@ function Dashboard({
         <button
           className="scrim"
           onClick={() => toggle(false)}
-          aria-label="Закрыть меню"
+          tabIndex={-1}
+          aria-hidden
         />
       )}
-      <aside>
+      <aside id="navigation">
+        {menu && (
+          <button
+            className="drawer-close"
+            aria-label="Закрыть меню"
+            ref={closer}
+            onClick={() => toggle(false)}
+          >
+            <X />
+          </button>
+        )}
         <Brand />
         <nav>
           {base.map(item)}
@@ -603,11 +674,14 @@ function Dashboard({
           </button>
         </div>
       </aside>
-      <div className="desk">
+      <div className="desk" inert={menu}>
         <header>
           <div className="actions">
             <button
               aria-label="Меню"
+              ref={opener}
+              aria-expanded={menu}
+              aria-controls="navigation"
               className="icon mobile"
               onClick={() => toggle(true)}
             >
@@ -627,6 +701,15 @@ function Dashboard({
           </div>
           <div className="actions">
             <span className="org">{user.name}</span>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Помощь по кабинету"
+              title="Помощь по кабинету"
+              onClick={() => help(true)}
+            >
+              <CircleHelp />
+            </button>
             {(read || has(user, "owner")) && <Notifications go={go} />}
             {isDetail && (
               <button
@@ -661,7 +744,10 @@ function Dashboard({
               {notice}
             </div>
           )}
-          {page === "queue" && <Queue user={user} go={go} />}
+          {guide && <Guide page={page} user={user} close={() => help(false)} />}
+          {page === "queue" && (
+            <Queue user={user} go={go} guide={() => help(true)} />
+          )}
           {isDetail &&
             (work && work.request.id === id ? (
               <WorkspaceView

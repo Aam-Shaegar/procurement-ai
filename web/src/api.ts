@@ -301,6 +301,13 @@ export async function request(path: string, init: RequestInit = {}) {
       "X-Procurement": "1",
       ...(expected ? { "X-Cabinet": expected } : {}),
     },
+  }).catch((error) => {
+    if (init.signal?.aborted) throw error;
+    throw new ApiError(
+      503,
+      "Нет связи с сервером. Проверьте соединение и состояние операции перед повтором.",
+      {},
+    );
   });
   if (expected !== cabinet)
     throw new Error("Сеанс изменился. Обновите страницу");
@@ -330,9 +337,13 @@ export async function api<T>(
     body: multipart ? body : body ? JSON.stringify(body) : undefined,
   });
   if (resp.status === 204) return undefined as T;
-  const data = await resp
-    .json()
-    .catch(() => ({ message: "Сервис не ответил. Проверьте соединение." }));
+  const data = await resp.json().catch(() => {
+    const message =
+      resp.status === 413
+        ? "Файл слишком большой"
+        : "Сервер вернул неожиданный ответ. Проверьте состояние операции перед повтором.";
+    throw new ApiError(resp.ok ? 503 : resp.status, message, {});
+  });
   if (!resp.ok) {
     const fields = data.fields
       ?.map((field: string[]) => field.slice(1).join("."))

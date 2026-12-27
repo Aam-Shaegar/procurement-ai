@@ -9,6 +9,8 @@
 !web/package*.json
 !web/src/
 !web/src/**
+!web/public/
+!web/public/mark.svg
 !web/index.html
 !web/tsconfig.json
 !web/vite.config.ts

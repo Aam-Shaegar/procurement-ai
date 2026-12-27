@@ -136,19 +136,78 @@ test("Самостоятельное подключение новой комп�
   await owner.getByRole("button", { name: "Пригласить", exact: true }).click();
   const dialog = owner.getByRole("dialog");
   await dialog.getByLabel("Логин").fill("team");
-  await dialog.getByLabel("Эксперт").check();
-  await dialog.getByLabel("Оператор").check();
+  await dialog.getByLabel("Аналитик", { exact: true }).check();
+  await expect(
+    dialog.getByLabel("Закупщик", { exact: true }),
+  ).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Закупка и сверка" }).click();
+  await expect(
+    dialog.getByLabel("Аналитик", { exact: true }),
+  ).not.toBeChecked();
+  for (const name of ["Закупщик", "Эксперт", "Оператор"]) {
+    await expect(dialog.getByLabel(name, { exact: true })).toBeChecked();
+  }
+  await expect(
+    dialog.getByLabel("Владелец", { exact: true }),
+  ).not.toBeChecked();
+  await capture(owner, "team-invite");
   await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
   await dialog.getByRole("button", { name: "Создать приглашение" }).click();
   const code = await dialog.getByTestId("invitation").textContent();
   if (!code) throw new Error("Приглашение не создано");
   await dialog.getByRole("button", { name: "Готово" }).click();
+  await user.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Недоступно", "SecurityError");
+      },
+    });
+  });
+  await user.route(
+    /\/v1\/requests\?/,
+    (route) =>
+      route.fulfill({ status: 503, json: { message: "Временно недоступно" } }),
+    { times: 1 },
+  );
   await enroll(user, code);
   await expect(
     user.getByRole("heading", { name: "Заявки на закупку" }),
   ).toBeVisible();
   await expect(user.getByText("Крепёж для сборочного цеха")).toHaveCount(0);
   await expect(user.getByRole("button", { name: "Настройки" })).toHaveCount(0);
+  await expect(user.getByText(/Браузер ограничил память/)).toBeVisible();
+  await user.getByRole("button", { name: "Повторить загрузку" }).click();
+  await expect(user.getByText("Подготовьте первую заявку")).toBeVisible();
+  const firstDownload = user.waitForEvent("download");
+  await user.getByRole("button", { name: "Скачать первый бланк" }).click();
+  expect(await (await firstDownload).failure()).toBeNull();
+  await user.getByRole("button", { name: "Меню", exact: true }).click();
+  await expect(
+    user.getByRole("button", { name: "Закрыть меню" }),
+  ).toBeFocused();
+  await expect(
+    user.getByRole("button", { name: "Настройки", exact: true }),
+  ).toHaveCount(0);
+  await capture(user, "drawer-mobile");
+  await user.keyboard.press("Escape");
+  await expect(
+    user.getByRole("button", { name: "Меню", exact: true }),
+  ).toBeFocused();
+  await user.getByRole("button", { name: "Помощь по кабинету" }).click();
+  const help = user.getByRole("dialog", { name: "Помощь по кабинету" });
+  await expect(help.locator("details[open] summary")).toHaveText(
+    "С чего начать закупку?",
+  );
+  await help.getByLabel("Найти ответ").fill("телефон");
+  await expect(
+    help.getByText("Как заменить телефон или пароль?"),
+  ).toBeVisible();
+  await capture(user, "guide-mobile");
+  await user.keyboard.press("Escape");
+  await expect(help).toHaveCount(0);
+  await user.getByLabel("Найти заявку").fill("ABC");
+  await user.getByRole("button", { name: "Сбросить фильтры" }).click();
+  await expect(user.getByText("Подготовьте первую заявку")).toBeVisible();
   expect(
     await user.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBeTruthy();
@@ -175,7 +234,24 @@ test("Самостоятельное подключение новой комп�
   await user.getByRole("button", { name: "Начать импорт" }).click();
   await expect(user.getByText("Готово", { exact: true })).toBeVisible();
   await capture(user, "company-prices");
+  await user.route(
+    /\/v1\/requests\/SR-1\/matrix\?/,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: "<html></html>",
+      }),
+    { times: 1 },
+  );
   await user.goto("/#/matrix/SR-1");
+  await expect(user.getByText(/Сервер вернул неожиданный ответ/)).toBeVisible();
+  await user.getByRole("button", { name: "Повторить загрузку" }).click();
+  await expect(
+    user.getByRole("columnheader", { name: "Позиция заявки" }),
+  ).toBeVisible();
+  await user.getByRole("button", { name: /^Спорные \d/ }).click();
+  await expect(user.getByText(/Браузер ограничил память/)).toBeVisible();
   await user.getByRole("button", { name: "Рассчитать", exact: true }).click();
   await expect(user.getByLabel("Допуск излишка")).toHaveValue("3");
   await expect(user.getByLabel("Штраф")).toHaveValue("2.50");
@@ -309,9 +385,16 @@ test("Собственная категория от настройки до п�
   await buyer.getByRole("button", { name: /^Команда \d/ }).click();
   await buyer.getByRole("button", { name: "Пригласить", exact: true }).click();
   await dialog.getByLabel("Логин").fill("finance");
-  await dialog.getByLabel("Закупщик").uncheck();
-  await dialog.getByLabel("Руководитель").check();
-  await dialog.getByLabel("Бухгалтер").check();
+  await dialog.getByRole("button", { name: "Только согласование" }).click();
+  await expect(
+    dialog.getByLabel("Закупщик", { exact: true }),
+  ).not.toBeChecked();
+  await expect(
+    dialog.getByLabel("Руководитель", { exact: true }),
+  ).toBeChecked();
+  await dialog.getByLabel("Бухгалтер", { exact: true }).check();
+  await dialog.getByRole("button", { name: "Создать приглашение" }).click();
+  await expect(dialog.getByLabel("Лимит согласования")).toBeFocused();
   await dialog.getByLabel("Лимит согласования").fill("10000");
   await expect(
     dialog.getByLabel("Категория для согласования").locator("option:checked"),
@@ -323,6 +406,24 @@ test("Собственная категория от настройки до п�
   await enroll(lead, token);
   await expect(
     lead.getByRole("heading", { name: "Заявки на закупку" }),
+  ).toBeVisible();
+  await buyer.getByRole("button", { name: "Обновить", exact: true }).click();
+  await expect(buyer.getByText("Основные роли назначены")).toBeVisible();
+  await buyer.getByRole("button", { name: /^Категории/ }).click();
+  await buyer
+    .getByRole("button", { name: "Восстановить", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "Подтвердить" }).click();
+  await buyer.getByRole("button", { name: /^Команда \d/ }).click();
+  const coverage = buyer.locator(".permission-details");
+  await expect(coverage.getByText(/До 10\s?000 ₽/)).toBeVisible();
+  await expect(coverage.getByText("Нет согласующего с лимитом")).toBeVisible();
+  await capture(buyer, "role-coverage");
+  await buyer.getByRole("button", { name: /^Категории/ }).click();
+  await buyer.getByRole("button", { name: "В архив", exact: true }).click();
+  await dialog.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(
+    buyer.getByRole("button", { name: "Восстановить", exact: true }),
   ).toBeVisible();
   await buyer
     .getByRole("navigation")

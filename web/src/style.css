@@ -312,27 +312,26 @@ code {
 .entryart small {
   color: #b6d2c9;
 }
-.technical {
+.entryart > * {
   position: relative;
-  width: fit-content;
-  margin-bottom: 32px;
 }
-.technical svg {
-  width: 160px;
-  height: 160px;
-  stroke-width: 0.7;
-  color: #9be3c2;
+.shipment {
+  display: block;
+  width: min(94%, 480px);
+  height: auto;
+  margin: 0 0 clamp(16px, 3vh, 36px);
 }
-.technical span {
-  position: absolute;
-  top: 24px;
-  left: 100%;
-  margin-left: 24px;
-  white-space: nowrap;
-  color: #c1f5d6;
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  letter-spacing: 0.07em;
+@media (max-height: 780px) {
+  .entryart {
+    padding-block: 36px;
+    gap: 30px;
+  }
+  .shipment {
+    width: min(92%, 350px);
+  }
+  .entryart h1 {
+    font-size: clamp(32px, 3.8vw, 48px);
+  }
 }
 .entry main {
   display: grid;
@@ -1521,14 +1520,18 @@ details summary {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding-top: 14px;
+  gap: 8px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
   color: var(--muted);
 }
 .entry .join button {
   font-size: 14px;
-  padding: 6px 8px;
+  border: 1px solid #cce4da;
+  color: var(--accent);
+  border-radius: 9px;
+  flex-shrink: 0;
+  padding: 10px 12px;
   height: auto;
 }
 .entry .activation {

@@ -30,6 +30,7 @@ import {
   type Warehouse,
 } from "./api";
 import { Modal, Empty } from "./common";
+import { readiness } from "./team";
 import { readPolicy, PolicyFields, SupplierFields } from "./defaults";
 
 export type Member = {
@@ -85,32 +86,19 @@ export function Sections({ data, section, go }: Navigation) {
   );
 }
 
-export function remaining(data: Settings) {
-  const active = data.members.filter((m) => m.enabled && !m.needs_factor);
-  const buyers = active.filter((m) => m.roles.includes("buyer"));
-  const canSign = active.some(
-    (m) =>
-      m.roles.includes("manager") &&
-      Number(m.max_amount) > 0 &&
-      (m.category === "all" || data.assortment.active.includes(m.category)) &&
-      (!data.organization.separate ||
-        !buyers.length ||
-        buyers.some((b) => b.login !== m.login)),
-  );
-  const needed: Role[] = ["buyer", "expert", "manager", "accountant"];
-  return needed.filter((role) =>
-    role === "manager" ? !canSign : !active.some((m) => m.roles.includes(role)),
-  );
-}
-
 function Checklist({ data, go }: { data: Settings; go: Navigation["go"] }) {
-  const missing = remaining(data);
+  const { missing, coverage } = readiness(data);
+  const primary = coverage.find(
+    (row) => row.category.code === data.assortment.default,
+  )?.category;
   const points: [boolean, string, string, Section][] = [
     [
-      !!data.warehouses.length,
-      "Склад",
-      data.warehouses[0]?.name || "Добавьте место поставки",
-      "company",
+      !!primary,
+      "Товары и единицы",
+      primary
+        ? primary.name + " · " + primary.unit
+        : "Укажите единицу и свойства",
+      "catalog",
     ],
     [
       missing.length === 0,
@@ -129,29 +117,19 @@ function Checklist({ data, go }: { data: Settings; go: Navigation["go"] }) {
       "suppliers",
     ],
   ];
-  if (points.every(([ready]) => ready)) return null;
+  if (!missing.length) return null;
   return (
     <section className="setup-guide">
       <div className="guide-title">
         <h2>Подготовка к первой закупке</h2>
         <p>
-          {missing.length
-            ? "Назначьте недостающие роли. Для согласования нужен руководитель с подходящей категорией и лимитом."
-            : "Команда собрана. Сохраните условия постоянных поставщиков для следующей загрузки."}
+          Выберите свои товары и назначьте ответственных. Первый склад уже
+          создан. Условия поставщиков можно заполнить позже.
         </p>
       </div>
       <div className="guide-list">
         {points.map(([ready, name, detail, section]) => (
-          <button
-            key={name}
-            onClick={() => {
-              if (section === "company")
-                document
-                  .getElementById("warehouses")
-                  ?.scrollIntoView({ block: "center" });
-              else go(section);
-            }}
-          >
+          <button key={name} onClick={() => go(section)}>
             {ready ? <CheckCircle2 /> : <Circle />}
             <span>
               <b>{name}</b>

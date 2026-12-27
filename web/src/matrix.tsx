@@ -31,6 +31,7 @@ import {
   unit,
 } from "./api";
 import { Empty, Loading, Modal, State } from "./common";
+import { filterValue, saveFilter, useResults } from "./filters";
 
 const scopes = [
   ["all", "Все позиции"],
@@ -426,53 +427,44 @@ export function Offers({
   const { work, user, run, refresh, busy } = ctx;
   const h = work.request;
   const key = [user.actor.org, user.actor.user, h.id, "filters"].join("/");
-  const [scope, setScope] = useState(
-    review ? "review" : localStorage.getItem(key) || "all",
-  );
+  const [scope, setScope] = useState(() => {
+    const saved = filterValue(key);
+    return review
+      ? "review"
+      : scopes.some(([id]) => id === saved)
+        ? saved
+        : "all";
+  });
+  const [unsaved, warn] = useState(false);
   const [search, find] = useState("");
   const [order, sort] = useState("line");
   const [offset, setOffset] = useState(0);
-  const [matrix, setMatrix] = useState<Matrix>();
-  const [detail, show] = useState<{ row: Row; id?: string }>();
-  const [error, setError] = useState("");
-  const [edit, change] = useState<Row>();
-  const [checked, check] = useState<Pair[]>([]);
-  const [batchNote, setBatchNote] = useState("");
-  const [batchConfirm, confirmBatch] = useState(false);
-  const selected = best(work);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    setMatrix(undefined);
-    setError("");
-    check([]);
-    const params = new URLSearchParams({
+  const source =
+    "/requests/" +
+    encodeURIComponent(h.id) +
+    "/matrix?" +
+    new URLSearchParams({
       search,
       order,
       scope,
       offset: String(offset),
       revision: String(h.number),
     });
-    const timer = setTimeout(
-      () =>
-        api<Matrix>(
-          "/requests/" + h.id + "/matrix?" + params,
-          "GET",
-          undefined,
-          ctrl.signal,
-        )
-          .then((result) => {
-            if (!ctrl.signal.aborted) setMatrix(result);
-          })
-          .catch((e) => {
-            if (!ctrl.signal.aborted) setError(e.message);
-          }),
-      search ? 200 : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [h.id, h.number, scope, order, search, offset]);
+  const {
+    data: matrix,
+    error,
+    retry,
+  } = useResults<Matrix>(source, search ? 200 : 0);
+  const [detail, show] = useState<{ row: Row; id?: string }>();
+  const [edit, change] = useState<Row>();
+  const [checked, check] = useState<Pair[]>([]);
+  const [batchNote, setBatchNote] = useState("");
+  const [batchConfirm, confirmBatch] = useState(false);
+  const selected = best(work);
+  useEffect(() => {
+    check([]);
+    confirmBatch(false);
+  }, [source]);
   const next = () => {
     if (!matrix?.rows.length) return;
     const idx = matrix.rows.findIndex((row) => row.code === detail?.row.code);
@@ -528,7 +520,7 @@ export function Offers({
               key={k}
               onClick={() => {
                 setScope(k);
-                if (!review) localStorage.setItem(key, k);
+                if (!review) warn(!saveFilter(key, k));
                 setOffset(0);
               }}
             >
@@ -547,8 +539,16 @@ export function Offers({
             </button>
           ))}
         </div>
+        {unsaved && (
+          <p className="filter-warning muted">
+            Браузер ограничил память вкладки. При обновлении фильтр сбросится.
+          </p>
+        )}
         {error ? (
-          <p className="error">{error}</p>
+          <div className="error context" role="alert">
+            <span>{error}</span>
+            <button onClick={retry}>Повторить загрузку</button>
+          </div>
         ) : !matrix ? (
           <Loading />
         ) : matrix.rows.length === 0 ? (

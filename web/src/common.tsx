@@ -85,7 +85,10 @@ export function Modal({
       aria-label={title}
       ref={ref}
       className={wide ? "wide" : ""}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
     >
       <div className="modalhead">
         <h2>{title}</h2>

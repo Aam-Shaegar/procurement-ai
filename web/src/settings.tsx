@@ -1,25 +1,16 @@
 import { useEffect, useState } from "react";
 import { Plus, RefreshCw, ShieldCheck } from "lucide-react";
-import {
-  api,
-  categories,
-  jobs,
-  roleName,
-  when,
-  type Job,
-  type Role,
-  type Profile,
-} from "./api";
+import { api, jobs, roleName, when, type Job, type Profile } from "./api";
 import { Empty, Loading, Modal } from "./common";
 import { Diagnostics, type Health } from "./operations";
 import { OneTimeCode, type Invitation } from "./enrollment";
 import { Catalog } from "./catalog";
+import { Coverage, Permissions } from "./team";
 
 import {
   Company,
   Sections,
   Suppliers,
-  remaining,
   type Settings,
   type Section,
   type Member,
@@ -202,14 +193,7 @@ export function Admin({
                 Сотрудник задаёт свой пароль и подключает второй фактор при
                 первом входе. Приглашение действует сутки.
               </p>
-              {remaining(data).length > 0 && (
-                <div className="notice">
-                  Для закупки ещё нужны ·{" "}
-                  {remaining(data)
-                    .map((r) => roleName[r])
-                    .join(", ")}
-                </div>
-              )}
+              <Coverage data={data} />
               {(data.invitations ?? []).map((i) => (
                 <div key={i.login} className="between pending-member">
                   <span>
@@ -271,7 +255,9 @@ export function Admin({
             user.login ||
             (inviting ? "Пригласить сотрудника" : "Новый пользователь")
           }
+          wide={!reset}
           close={() => {
+            if (busy) return;
             edit(undefined);
             showReset(false);
             setError("");
@@ -397,7 +383,11 @@ export function Admin({
                 );
               }}
             >
-              {error && <p className="error">{error}</p>}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
               {data?.preferences.onec &&
                 user.enabled &&
                 user.login &&
@@ -483,56 +473,9 @@ export function Admin({
                   Сменить пароль и TOTP
                 </button>
               )}
-              <small>
-                Для аналитика, поддержки и коннектора выберите ровно одну роль.
-              </small>
-              <div className="formgrid">
-                {(Object.keys(roleName) as Role[])
-                  .filter(
-                    (r) =>
-                      r !== "connector" ||
-                      (!inviting &&
-                        (data?.preferences.onec ||
-                          user.roles.includes("connector"))),
-                  )
-                  .map((r) => (
-                    <label key={r} className="check">
-                      <input
-                        type="checkbox"
-                        name="roles"
-                        value={r}
-                        defaultChecked={user.roles.includes(r)}
-                      />
-                      {roleName[r]}
-                    </label>
-                  ))}
-              </div>
-              <label>
-                Лимит согласования, ₽
-                <input
-                  type="number"
-                  name="limit"
-                  step=".01"
-                  min={0}
-                  defaultValue={user.max_amount}
-                  required
-                />
-              </label>
-              <label>
-                Категория для согласования
-                <select name="category" defaultValue={user.category}>
-                  {categories(data?.assortment).map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.name}
-                      {data?.assortment.active.includes(c.code)
-                        ? ""
-                        : " · в архиве"}
-                    </option>
-                  ))}
-                  <option value="all">Все категории, включая будущие</option>
-                  <option value="none">Не разрешена</option>
-                </select>
-              </label>
+              {data && (
+                <Permissions data={data} user={user} inviting={inviting} />
+              )}
               {!inviting && (
                 <label className="check">
                   <input
