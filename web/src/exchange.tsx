@@ -70,10 +70,11 @@ export function Transfer({ ctx }: { ctx: Context }) {
   useEffect(() => {
     if (!allowed) return;
     const controller = new AbortController();
-    setRows(undefined);
     setError("");
     api<Order[]>(path, "GET", undefined, controller.signal)
-      .then(setRows)
+      .then((fresh) => {
+        if (!controller.signal.aborted) setRows(fresh);
+      })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
       });
@@ -84,14 +85,14 @@ export function Transfer({ ctx }: { ctx: Context }) {
   const send = (channel: Channel) =>
     run(
       async () => {
-        await api("/exports", "POST", {
+        const confirmed = await api<Order[]>("/exports", "POST", {
           ...version(work),
           scenario,
           channel,
           key: rows?.[0]?.export_id || crypto.randomUUID(),
         });
         choose(undefined);
-        setRows(await api<Order[]>(path));
+        setRows(confirmed);
         await refresh();
       },
       channel === "onec"

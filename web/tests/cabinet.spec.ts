@@ -118,10 +118,31 @@ test("PR-07 · два независимых сеанса и новая реви
   await finance.getByRole("button", { name: "Скачать XLSX" }).click();
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
   await finance.getByRole("button", { name: "Оформить файлами" }).click();
+  let resumeRefresh!: () => void;
+  const receiptTyped = new Promise<void>((resolve) => {
+    resumeRefresh = resolve;
+  });
+  await finance.route(
+    "**/v1/requests/17",
+    async (route) => {
+      await receiptTyped;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await finance.getByRole("button", { name: "Подтвердить передачу" }).click();
-  await finance.getByLabel("Номер черновика у поставщика Б").fill("Ф-17");
+  const draftNumber = finance.getByLabel("Номер черновика у поставщика Б");
+  await draftNumber.fill("Ф-17");
+  const refreshed = finance.waitForResponse("**/v1/exports?request_id=17");
+  resumeRefresh();
+  await refreshed;
+  await expect(draftNumber).toHaveValue("Ф-17");
   await finance.getByRole("button", { name: "Подтвердить номер" }).click();
   await expect(finance.getByText("Черновик подтверждён")).toBeVisible();
+  await expect(finance.getByText("Б · № Ф-17", { exact: true })).toBeVisible();
+  await expect(
+    finance.getByText("Б · № Ф-17 · нет приёмки", { exact: true }),
+  ).toBeVisible();
   await capture(finance, "export");
   await finance.getByRole("button", { name: "Внести приёмку" }).click();
   await finance.getByLabel("Документ приёмки").fill("Акт 001");
