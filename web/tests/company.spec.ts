@@ -10,6 +10,17 @@ async function capture(page: Page, file: string) {
       fullPage: true,
     });
 }
+function activeCode(seed: string) {
+  return execFileSync(
+    ".venv/bin/python",
+    [
+      "-c",
+      "import sys;from scripts.code import active_code;print(active_code(sys.stdin.read()))",
+    ],
+    { cwd: "..", input: seed, encoding: "utf8" },
+  ).trim();
+}
+
 async function enroll(
   page: Page,
   code: string,
@@ -40,22 +51,17 @@ async function enroll(
   await page.getByLabel("Повторите пароль").fill(pwd);
   const seed = await page.getByTestId("factor").textContent();
   if (!seed) throw new Error("Нет ключа");
-  const otp = execFileSync(
-    ".venv/bin/python",
-    [
-      "-c",
-      "import sys;from scripts.code import active_code;print(active_code(sys.stdin.read()))",
-    ],
-    { cwd: "..", input: seed, encoding: "utf8" },
-  ).trim();
+  const otp = activeCode(seed);
   await page.getByLabel("Код из приложения").fill(otp);
   await page.getByRole("button", { name: "Активировать и войти" }).click();
+  return { seed, pwd, otp };
 }
 
 test("Самостоятельное подключение новой компании и сотрудника", async ({
   browser,
 }) => {
   const path = process.env.E2E_INVITE;
+  test.setTimeout(90000);
   if (!path) throw new Error("Нужен изолированный запуск scripts.e2e");
   const owner = await browser.newPage({
     viewport: { width: 1440, height: 950 },
@@ -180,6 +186,72 @@ test("Самостоятельное подключение новой комп�
   await expect(owner.getByRole("button", { name: /team/ })).toContainText(
     "Активен",
   );
+  await owner.getByRole("button", { name: /team/ }).click();
+  await dialog
+    .getByRole("button", { name: "Восстановить доступ по коду" })
+    .click();
+  await dialog.getByLabel("Номер обращения").fill("case-147");
+  await dialog.getByLabel(/Я проверил личность/).check();
+  await dialog
+    .getByRole("button", { name: "Отозвать доступ и выдать код" })
+    .click();
+  const recovery = await dialog.getByTestId("invitation").textContent();
+  if (!recovery) throw new Error("Нет кода восстановления");
+  await dialog.getByRole("button", { name: "Готово" }).click();
+  expect((await user.request.get("/v1/me")).status()).toBe(401);
+  await user.reload();
+  const access = await enroll(user, recovery);
+  await user.getByRole("heading", { name: "Заявки на закупку" }).waitFor();
+  await expect(user.getByText("Пробная закупка")).toBeVisible();
+  await user.goto("/#/security");
+  await expect(
+    user.getByRole("heading", { name: "Мой профиль", exact: true }),
+  ).toBeVisible();
+  await capture(user, "security-mobile");
+  await user.getByRole("button", { name: "Изменить пароль" }).click();
+  const change = user.getByRole("dialog");
+  await change
+    .getByLabel("Новый пароль")
+    .fill(randomBytes(23).toString("base64url"));
+  await change.getByLabel("Повторите пароль").fill("wrong-password-check");
+  await change.getByLabel("Текущий пароль").fill(access.pwd);
+  await change.getByLabel("Код из текущей записи").fill("000000");
+  await change.getByRole("button", { name: "Сохранить пароль" }).click();
+  await expect(change.getByRole("alert")).toHaveText("Пароли не совпадают");
+  await change.getByRole("button", { name: "Отмена" }).click();
+  await user.getByRole("button", { name: "Сменить устройство" }).click();
+  const fresh = await change.getByTestId("factor").textContent();
+  if (!fresh || fresh === access.seed) throw new Error("Нет нового ключа");
+  await change.getByLabel("Текущий пароль").fill(access.pwd);
+  await expect
+    .poll(() => activeCode(access.seed) !== access.otp, {
+      timeout: 36000,
+      intervals: [1000],
+    })
+    .toBeTruthy();
+  await change
+    .getByLabel("Код из текущей записи")
+    .fill(activeCode(access.seed));
+  await change.getByLabel("Код из новой записи").fill(activeCode(fresh));
+  await change.getByRole("button", { name: "Подтвердить замену" }).click();
+  await expect(user.getByText(/Второй фактор заменён/)).toBeVisible();
+  expect((await user.request.get("/v1/me")).status()).toBe(200);
+  expect(
+    await user.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBeTruthy();
+  await owner.getByRole("button", { name: "Расход строк" }).click();
+  await expect(
+    owner.getByRole("heading", { name: "Последние импорты месяца" }),
+  ).toBeVisible();
+  await expect(owner.getByText("Подписка")).toHaveCount(0);
+  await expect(owner.getByText("1 строка", { exact: true })).toHaveCount(2);
+  await expect(owner.getByText("< 0,1 %")).toBeVisible();
+  await expect(owner.getByText("По условиям договора")).toHaveCount(0);
+  await capture(owner, "usage-no-contract");
+  await owner.getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(
+    owner.getByText("Склад материалов · Производство"),
+  ).toBeVisible();
   await owner.context().addCookies(await user.context().cookies());
   await owner.getByRole("button", { name: "Обновить", exact: true }).click();
   await expect(

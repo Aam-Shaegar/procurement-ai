@@ -37,6 +37,7 @@ export type Member = {
   roles: Role[];
   max_amount: string;
   enabled: boolean;
+  needs_factor?: boolean;
   category: string;
 };
 export type Settings = {
@@ -47,7 +48,11 @@ export type Settings = {
     config_version: number;
   };
   members: Member[];
-  invitations: (Member & { expires: string; issuer: string })[];
+  invitations: (Member & {
+    expires: string;
+    issuer: string | null;
+    recovery?: boolean;
+  })[];
   warehouses: Warehouse[];
   preferences: Preferences;
   assortment: Assortment;
@@ -81,7 +86,7 @@ export function Sections({ data, section, go }: Navigation) {
 }
 
 export function remaining(data: Settings) {
-  const active = data.members.filter((m) => m.enabled);
+  const active = data.members.filter((m) => m.enabled && !m.needs_factor);
   const buyers = active.filter((m) => m.roles.includes("buyer"));
   const canSign = active.some(
     (m) =>

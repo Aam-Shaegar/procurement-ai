@@ -11,17 +11,39 @@ import { QRCodeSVG } from "qrcode.react";
 import { api, roleName, when, type Role } from "./api";
 import { Brand, Modal } from "./common";
 
-type Connection = {
+export type Factor = { proof: string; uri: string; seed: string };
+export function FactorCard({ factor }: { factor: Factor }) {
+  return (
+    <section className="factor">
+      <QRCodeSVG
+        value={factor.uri}
+        size={186}
+        marginSize={4}
+        title="QR-код для приложения-аутентификатора"
+      />
+      <div className="stack">
+        <h3>Подключите второй фактор</h3>
+        <p>
+          Сканируйте код в приложении для TOTP. На подтверждение есть 10 минут.
+        </p>
+        <details>
+          <summary>Ввести ключ вручную</summary>
+          <code data-testid="factor">{factor.seed}</code>
+        </details>
+      </div>
+    </section>
+  );
+}
+
+type Connection = Factor & {
   org: string;
   login: string;
   roles: Role[];
   expires: string;
   company: boolean;
-  proof: string;
-  seed: string;
-  uri: string;
+  recovery?: boolean;
 };
-export type Invitation = { code: string; expires: string };
+export type Invitation = { code: string; expires: string; recovery?: boolean };
 
 export function OneTimeCode({
   invite,
@@ -40,7 +62,10 @@ export function OneTimeCode({
     }
   }
   return (
-    <Modal title="Приглашение создано" close={close}>
+    <Modal
+      title={invite.recovery ? "Код восстановления" : "Приглашение создано"}
+      close={close}
+    >
       <div className="modalbody stack">
         <p>
           Передайте сотруднику адрес кабинета и этот одноразовый код по
@@ -224,25 +249,13 @@ export function Enrollment({
             </>
           ) : (
             <>
-              <section className="factor">
-                <QRCodeSVG
-                  value={connection.uri}
-                  size={186}
-                  marginSize={4}
-                  title="QR-код для приложения-аутентификатора"
-                />
-                <div className="stack">
-                  <h3>Подключите второй фактор</h3>
-                  <p>
-                    Сканируйте код в приложении для TOTP. На подтверждение есть
-                    10 минут.
-                  </p>
-                  <details>
-                    <summary>Ввести ключ вручную</summary>
-                    <code data-testid="factor">{connection.seed}</code>
-                  </details>
-                </div>
-              </section>
+              {connection.recovery && (
+                <p className="notice">
+                  Восстановление для {connection.login}. После подтверждения
+                  действовать будут только новый пароль и новый ключ.
+                </p>
+              )}
+              <FactorCard factor={connection} />
               <label>
                 Новый пароль
                 <input

@@ -231,7 +231,7 @@ test("PR-07 · два независимых сеанса и новая реви
     finance.getByText("Нет сопоставимого текущего варианта за дату расчёта"),
   ).toBeVisible();
   await capture(finance, "acceptance");
-  await finance.getByRole("button", { name: "Тариф и расход" }).click();
+  await finance.getByRole("button", { name: "Расход строк" }).click();
   await expect(
     finance.getByRole("heading", { name: "Последние импорты месяца" }),
   ).toBeVisible();
@@ -342,7 +342,7 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(
     support.getByRole("heading", { name: "Состояние обмена" }),
   ).toBeVisible();
-  await expect(support.getByText("Тариф и расход")).toHaveCount(0);
+  await expect(support.getByText("Расход строк")).toHaveCount(0);
   await expect(support.locator("body")).not.toContainText("₽");
   await capture(support, "support");
   await support.close();

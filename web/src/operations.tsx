@@ -27,7 +27,8 @@ const labels: Record<string, string> = {
   limit: "Использовано 90% лимита",
   contract: "Изменились условия тарифа",
   connector_rotated: "Токен обмена перевыпущен",
-  credentials_rotated: "Сменены пароль и TOTP",
+  credentials_rotated: "Изменены данные входа",
+  recovery_issued: "Выдан код восстановления",
   rights: "Изменены права доступа",
 };
 export function Notifications({
@@ -164,6 +165,23 @@ type Statement = {
   entries: { job: string; lines: number; recorded: string }[];
   months: { period: string; lines: number }[];
 };
+
+function lineCount(n: number) {
+  const form = new Intl.PluralRules("ru-RU").select(n);
+  return (
+    qty(n) +
+    (form === "one" ? " строка" : form === "few" ? " строки" : " строк")
+  );
+}
+
+function usage({ capacity, used }: Statement) {
+  if (!capacity) return "—";
+  const share = (100 * used) / capacity;
+  if (share > 0 && share < 0.1) return "< 0,1 %";
+  if (share > 99.9 && share < 100) return "> 99,9 %";
+  return share.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " %";
+}
+
 export function Billing() {
   const [d, set] = useState<Statement>();
   const [error, fail] = useState("");
@@ -180,7 +198,7 @@ export function Billing() {
   return (
     <>
       <div className="between wrap">
-        <h1>Тариф и расход</h1>
+        <h1>Расход строк</h1>
         <button onClick={load}>
           <RefreshCw />
           Обновить
@@ -195,7 +213,7 @@ export function Billing() {
         <>
           <section className="kpis">
             <article>
-              <span>{d.name}</span>
+              <span>{d.allowance === null ? "Обработано строк" : d.name}</span>
               <strong>{qty(d.used)}</strong>
               <small>Строк с {day(d.period)}</small>
             </article>
@@ -204,16 +222,41 @@ export function Billing() {
               <strong>{qty(Math.max(0, d.capacity - d.used))}</strong>
               <small>Лимит {qty(d.capacity)}</small>
             </article>
-            <article>
-              <span>Подписка</span>
-              <strong>{rub(d.monthly)}</strong>
-              <small>Настройка · {rub(d.setup)}</small>
-            </article>
-            <article className="savings">
-              <span>За месяц</span>
-              <strong>{rub(d.amount)}</strong>
-              <small>По условиям договора</small>
-            </article>
+            {d.allowance !== null ? (
+              <>
+                <article>
+                  <span>Подписка</span>
+                  <strong>{rub(d.monthly)}</strong>
+                  <small>Настройка · {rub(d.setup)}</small>
+                </article>
+                <article className="savings">
+                  <span>За месяц</span>
+                  <strong>{rub(d.amount)}</strong>
+                  <small>По условиям договора</small>
+                </article>
+              </>
+            ) : (
+              <>
+                <article>
+                  <span>За последний импорт</span>
+                  <strong>
+                    {d.entries.length ? qty(d.entries[0].lines) : "—"}
+                  </strong>
+                  <small>
+                    {d.entries.length
+                      ? when(d.entries[0].recorded)
+                      : "Прайсов пока нет"}
+                  </small>
+                </article>
+                <article className="savings">
+                  <span>Использовано</span>
+                  <strong>{usage(d)}</strong>
+                  <small>
+                    {d.capacity ? "От лимита компании" : "Лимит равен нулю"}
+                  </small>
+                </article>
+              </>
+            )}
           </section>
           <section className="card panel stack">
             <h2>Строки по месяцам</h2>
@@ -227,18 +270,23 @@ export function Billing() {
               d.months.map((m) => (
                 <div key={m.period} className="history">
                   <b>{day(m.period)}</b>
-                  <span>{qty(m.lines)} строк</span>
+                  <span>{lineCount(m.lines)}</span>
                 </div>
               ))
             ) : (
-              <Empty>За период начислений нет</Empty>
+              <Empty>Обработанных строк пока нет</Empty>
             )}
           </section>
           <section className="card panel">
             <h2>Последние импорты месяца</h2>
+            {!d.entries.length && (
+              <Empty>
+                После обработки прайса здесь появятся дата и число строк.
+              </Empty>
+            )}
             {d.entries.map((e) => (
               <div key={e.job} className="history">
-                <b>{qty(e.lines)} строк</b>
+                <b>{lineCount(e.lines)}</b>
                 <span className="checksum">{e.job}</span>
                 <small>{when(e.recorded)}</small>
               </div>

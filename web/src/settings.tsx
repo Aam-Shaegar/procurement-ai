@@ -41,7 +41,7 @@ export function Admin({
   const [invitation, created] = useState<Invitation>();
   const [inviting, offer] = useState(false);
   const [rotate, confirmRotation] = useState(false);
-  const [reset, showReset] = useState(false);
+  const [reset, showReset] = useState<false | "direct" | "recovery">(false);
   const issue = async (login: string) => {
     working(true);
     try {
@@ -81,11 +81,18 @@ export function Admin({
       setError((e as Error).message);
     }
   };
-  const invite = async (body: unknown) => {
+  const invite = async (body: unknown, recover?: string) => {
     working(true);
     setError("");
     try {
-      created(await api<Invitation>("/settings/invitations", "POST", body));
+      const url = recover
+        ? "/settings/members/" + encodeURIComponent(recover) + "/recovery"
+        : "/settings/invitations";
+      created({
+        ...(await api<Invitation>(url, "POST", body)),
+        recovery: !!recover,
+      });
+      showReset(false);
       edit(undefined);
       await load();
     } catch (e) {
@@ -209,7 +216,10 @@ export function Admin({
                     <b>{i.login}</b> ·{" "}
                     {i.roles.map((r) => roleName[r]).join(", ")}
                     <br />
-                    <small>Ожидает активации до {when(i.expires)}</small>
+                    <small>
+                      {i.recovery ? "Восстановление" : "Приглашение"} до{" "}
+                      {when(i.expires)}
+                    </small>
                   </span>
                   <button disabled={busy} onClick={() => withdraw(i.login)}>
                     Отозвать
@@ -238,7 +248,13 @@ export function Admin({
                     {member.login === profile.actor.user
                       ? "Это вы"
                       : member.enabled
-                        ? "Активен"
+                        ? member.needs_factor
+                          ? data.invitations.some(
+                              (i) => i.recovery && i.login === member.login,
+                            )
+                            ? "Ожидает восстановления"
+                            : "Нужен новый код"
+                          : "Активен"
                         : "Доступ закрыт"}
                   </small>
                 </button>
@@ -267,6 +283,16 @@ export function Admin({
               onSubmit={(e) => {
                 e.preventDefault();
                 const fields = new FormData(e.currentTarget);
+                if (reset === "recovery") {
+                  invite(
+                    {
+                      ticket: fields.get("ticket"),
+                      identity_checked: fields.has("confirmed"),
+                    },
+                    user.login,
+                  );
+                  return;
+                }
                 save(
                   "/settings/members/" +
                     encodeURIComponent(user.login) +
@@ -281,25 +307,56 @@ export function Admin({
                   {error}
                 </p>
               )}
-              <p className="warning">
-                Все сессии сотрудника и его токен обмена будут отозваны.
-                Передайте сотруднику новый ключ TOTP. Права и состояние входа
-                сохранятся.
-              </p>
-              <label>
-                Новый пароль от 14 знаков
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  name="password"
-                  minLength={14}
-                  maxLength={256}
-                  required
-                />
-              </label>
-              <button type="submit" className="primary" disabled={busy}>
-                Подтвердить сброс доступа
-              </button>
+              {reset === "recovery" ? (
+                <>
+                  <h3>Восстановить доступ по коду</h3>
+                  <p className="warning">
+                    Сразу после выдачи кода прежний доступ, активные сеансы,
+                    приглашения сотрудника и его ключ обмена будут отозваны.
+                    Новый пароль и второй фактор задаёт сам сотрудник. Срок кода
+                    — 30 минут.
+                  </p>
+                  <label>
+                    Номер обращения
+                    <input
+                      required
+                      name="ticket"
+                      minLength={3}
+                      maxLength={80}
+                      placeholder="Например, case-147"
+                    />
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" required name="confirmed" />Я
+                    проверил личность сотрудника по другому каналу
+                  </label>
+                  <button type="submit" className="primary" disabled={busy}>
+                    Отозвать доступ и выдать код
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="warning">
+                    Все сессии сотрудника и его токен обмена будут отозваны.
+                    Передайте сотруднику новый ключ TOTP. Права и состояние
+                    входа сохранятся.
+                  </p>
+                  <label>
+                    Новый пароль от 14 знаков
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      name="password"
+                      minLength={14}
+                      maxLength={256}
+                      required
+                    />
+                  </label>
+                  <button type="submit" className="primary" disabled={busy}>
+                    Подтвердить сброс доступа
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -400,12 +457,26 @@ export function Admin({
                   />
                 </label>
               )}
+              {user.login &&
+                user.enabled &&
+                !user.roles.includes("connector") && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      showReset("recovery");
+                      setError("");
+                    }}
+                  >
+                    Восстановить доступ по коду
+                  </button>
+                )}
               {user.login && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => {
-                    showReset(true);
+                    showReset("direct");
                     setError("");
                   }}
                 >

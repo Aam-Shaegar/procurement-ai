@@ -163,6 +163,21 @@ def test_lifecycle(tmp_path):
                 assert restored.get("/v1/requests").json()[0]["id"] == "TEST-1"
                 assert restored.get("/v1/files/" + upload["id"]).json()["digest"] == upload["digest"]
             assert owner.get("/v1/settings").json()["invitations"][0]["login"] == "expert"
+            command = ("recover-owner", "--ticket", "help-123", "--login")
+            install(source, *command, "director", fail=True)
+            install(source, *command, "expert", "--identity-checked", fail=True)
+            assert owner.get("/v1/me").status_code == 200
+            text = install(source, *command, "director", "--identity-checked")
+            assert owner.get("/v1/me").status_code == 401
+            recovery = re.search(org + r"[.][A-Za-z0-9_-]{43}", text)[0]
+            reset = dict(code=recovery)
+            data = owner.post("/v1/enrollments/prepare", json=reset).raise_for_status().json()
+            assert data["recovery"] and not data["company"]
+            reset.update(password=uuid4().hex, proof=data["proof"], otp=active_code(data["seed"]))
+            assert owner.post("/v1/enrollments/complete", json=reset).status_code == 201
+            assert owner.post("/v1/enrollments/complete", json=reset).status_code == 403
+            assert owner.get("/v1/settings").json()["invitations"] == []
+            assert owner.get("/v1/requests").json()[0]["id"] == "TEST-1"
     finally:
         for folder in (copy, source):
             if (folder / "instance.json").is_file():

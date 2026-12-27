@@ -394,3 +394,46 @@
     overflow-wrap: anywhere;
   }
 }
+
+.personal {
+  max-width: 990px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.personal-data {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  margin: 0;
+}
+.personal-data dt,
+.personal label small {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+.personal-data dd {
+  margin: 5px 0 0;
+  font-weight: 650;
+}
+.personal .card h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.personal .card svg {
+  color: var(--accent);
+}
+.personal .company-grid .card {
+  align-items: flex-start;
+}
+.personal .company-grid .card button {
+  margin-top: auto;
+}
+.personal .company-grid p {
+  line-height: 1.55;
+}
+.personal .badge svg {
+  width: 14px;
+  height: 14px;
+}

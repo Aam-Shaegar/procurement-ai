@@ -268,15 +268,19 @@ class Invitation(TypedDict):
     expires: datetime
 
 
-class Connection(TypedDict):
-    org: str
-    login: str
-    company: bool
-    roles: list[str]
-    expires: datetime
+class Factor(TypedDict):
     proof: str
     uri: str
     seed: str
+
+
+class Connection(Factor):
+    org: str
+    login: str
+    company: bool
+    recovery: NotRequired[bool]
+    roles: list[str]
+    expires: datetime
 
 
 class Inbox(TypedDict):

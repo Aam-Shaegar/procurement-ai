@@ -19,6 +19,9 @@ class Passwords:
         seed = pyotp.random_base32()
         return self.hasher.hash(password), self.cipher.encrypt(seed.encode()).decode(), seed
 
+    def hash_password(self, password: str) -> str:
+        return self.hasher.hash(password)
+
     def begin(self, binding: str, account: str) -> dict[str, str]:
         seed = pyotp.random_base32()
         proof = self.cipher.encrypt(f"enroll:{binding}:{seed}".encode()).decode()

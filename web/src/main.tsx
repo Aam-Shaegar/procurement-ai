@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { Security } from "./security";
 import {
   ArrowRight,
   ChartColumnIncreasing,
@@ -160,7 +161,7 @@ function Login({
               <ShieldCheck /> Доступ по паролю и одноразовому коду
             </small>
             <div className="join">
-              <span>Первый вход?</span>
+              <span>Первый вход или восстановление?</span>
               <button
                 type="button"
                 className="ghost"
@@ -479,9 +480,10 @@ function Dashboard({
   if (has(user, "owner", "manager", "accountant", "analyst"))
     base.push(["analytics", "Аналитика", ChartColumnIncreasing]);
   if (has(user, "owner", "accountant"))
-    base.push(["billing", "Тариф и расход", WalletCards]);
+    base.push(["billing", "Расход строк", WalletCards]);
   if (has(user, "owner", "support"))
     base.push(["support", "Задания", PackageOpen]);
+  base.push(["security", "Мой профиль", ShieldCheck]);
   const pages: NavItem[] = read
     ? [
         ["matrix", "Матрица цен", Columns3],
@@ -672,6 +674,7 @@ function Dashboard({
             ))}
           {page === "analytics" && <Analytics />}
           {page === "billing" && <Billing />}
+          {page === "security" && <Security user={user} reload={reload} />}
           {page === "settings" && <Admin profile={user} reload={reload} />}
           {page === "support" && <Support />}
           {page === "none" && (

@@ -90,6 +90,13 @@ def arguments():
     commands.add_parser("status", help="Состояние компонентов и адрес кабинета")
     commands.add_parser("check", help="Проверить сервисы, HTTPS, базу и хранилище")
     commands.add_parser("invite", help="Показать одноразовый код первого владельца на 30 минут")
+    reset = commands.add_parser(
+        "recover-owner",
+        help="Отозвать доступ и выдать код действующему владельцу после проверки личности",
+    )
+    reset.add_argument("--login", required=True)
+    reset.add_argument("--ticket", required=True)
+    reset.add_argument("--identity-checked", action="store_true", required=True)
     commands.add_parser("backup", help="Создать зашифрованную копию").add_argument("folder", type=Path)
     commands.add_parser("verify", help="Проверить зашифрованную копию").add_argument(
         "folder", type=Path
@@ -134,6 +141,16 @@ def run(args):
             app.info()
         elif args.action == "invite":
             app.invite()
+        elif args.action == "recover-owner":
+            app.health()
+            app.task(
+                "onboard",
+                "onboard",
+                "--org=" + app.state["org"],
+                "--login=" + args.login,
+                "--recover-owner=" + args.ticket,
+                "--identity-checked",
+            )
         elif args.action in ("backup", "verify"):
             archive(app, args.action, args.folder)
         elif args.action == "restore":

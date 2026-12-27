@@ -15,7 +15,7 @@ from procurement.domain.company import Preferences, Supplier
 from procurement.domain.imports import ImportCommand, Layout, Terms
 from procurement.domain.settlement import Acceptance, Arrival
 from procurement.domain.types import Actor, Failure, Money, Policy, Receipt, Revision, Role, Warehouse
-from procurement.service.access import Access, digest
+from procurement.service.access import Access, ChangeCredentials, digest
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
 from procurement.service.enrollment import CompanyInput, Enrollment
@@ -87,7 +87,7 @@ class Login(Input):
     org: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     login: Key
     password: SecretStr = Field(max_length=256)
-    otp: str = Field(pattern=r"^\d{6}$")
+    otp: str = Field(pattern=r"^[0-9]{6}$")
 
 
 class Member(Input):
@@ -114,6 +114,26 @@ class NewPassword(Input):
 
 class EnrollmentCode(Input):
     code: SecretStr = Field(min_length=1, max_length=108)
+
+
+class RecoveryInput(Input):
+    ticket: str = Field(pattern=r"^[\w.-]{3,80}$")
+    identity_checked: Literal[True]
+
+    @field_validator("identity_checked", mode="before")
+    @classmethod
+    def confirmed(cls, value: object) -> bool:
+        if value is not True:
+            raise ValueError("Подтвердите проверку личности")
+        return True
+
+
+class SecurityInput(Input):
+    current: SecretStr = Field(min_length=1, max_length=256)
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+    password: SecretStr | None = Field(default=None, min_length=14, max_length=256)
+    proof: SecretStr | None = Field(default=None, min_length=1, max_length=1024)
+    new_otp: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
 
 
 class InitialCompany(Input):
@@ -370,6 +390,15 @@ def router(services: Services, secure: bool) -> APIRouter:
             raise Failure("Для приглашения разрешите вход")
         return response(services.enrollment.invite(actor, data.member(actor.org)), 201)
 
+    @api.post(
+        "/settings/members/{login}/recovery",
+        status_code=201,
+        response_model=view.Invitation,
+        openapi_extra=CHANGE,
+    )
+    def recover(actor: Signed, login: Key, data: RecoveryInput):
+        return response(services.enrollment.recover(actor, login, data.ticket), 201)
+
     @api.delete("/settings/invitations/{login}", status_code=204, openapi_extra=CHANGE)
     def withdraw(login: Key, actor: Signed):
         services.enrollment.withdraw(actor, login)
@@ -393,6 +422,25 @@ def router(services: Services, secure: bool) -> APIRouter:
         out = Response(status_code=204)
         out.delete_cookie(COOKIE, path="/", secure=secure, httponly=True, samesite="strict")
         return out
+
+    @api.post("/me/factor", response_model=view.Factor, openapi_extra=CHANGE)
+    def new_factor(actor: Signed, request: Request):
+        return response(services.access.prepare_factor(actor, request.cookies[COOKIE]))
+
+    @api.post("/me/security", status_code=201, response_model=dict[str, bool], openapi_extra=CHANGE)
+    def change_security(actor: Signed, request: Request, data: SecurityInput):
+        token = services.access.change_credentials(
+            actor,
+            request.cookies[COOKIE],
+            ChangeCredentials(
+                data.current.get_secret_value(),
+                data.otp,
+                data.password.get_secret_value() if data.password else None,
+                data.proof.get_secret_value() if data.proof else None,
+                data.new_otp,
+            ),
+        )
+        return authenticated(token)
 
     @api.get("/me", response_model=view.Profile)
     def profile(actor: Signed, request: Request):

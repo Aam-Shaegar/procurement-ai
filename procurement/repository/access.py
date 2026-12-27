@@ -7,11 +7,12 @@ from procurement.repository.calculations import CalculationRepository
 
 
 class AccessRepository(CalculationRepository):
-    def lock_login(self, login: str) -> None:
-        self.db.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s,212))",
-            (self.org + "/" + login,),
-        )
+    def lock_login(self, login: str, *others: str) -> None:
+        for user in sorted({login, *others}):
+            self.db.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,212))",
+                (self.org + "/" + user,),
+            )
 
     def authorize(self, member: Actor, issuer: Actor | None, hashed: str) -> datetime:
         if member.org != self.org:
@@ -20,7 +21,7 @@ class AccessRepository(CalculationRepository):
             self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,211))", (self.org,))
             if self.db.execute("SELECT org FROM organizations").fetchone():
                 raise Failure("Организация уже существует", 409)
-            self.db.execute("DELETE FROM enrollments WHERE issuer IS NULL")
+            self.db.execute("DELETE FROM enrollments WHERE issuer IS NULL AND recovery_epoch IS NULL")
         else:
             self.lock_login(member.user)
             if self.db.execute("SELECT 1 FROM members WHERE login=%s", (member.user,)).fetchone():
@@ -56,21 +57,65 @@ class AccessRepository(CalculationRepository):
             )
         return row["expires"]
 
+    def recover(self, login: str, issuer: Actor | None, ticket: str, hashed: str) -> datetime:
+        self.lock_login(login)
+        row = self.db.execute(
+            """SELECT m.roles,m.category,m.max_amount FROM members m JOIN organizations o USING(org)
+            WHERE m.login=%s AND m.enabled AND o.enabled FOR UPDATE OF m FOR SHARE OF o""",
+            (login,),
+        ).fetchone()
+        if not row or "connector" in row["roles"] or (issuer is None and "owner" not in row["roles"]):
+            raise Failure("Уточните логин и полномочия действующего участника", 403)
+        state = self.one(
+            "UPDATE members SET epoch=epoch+1,second_factor=NULL WHERE login=%s RETURNING epoch",
+            (login,),
+        )
+        self.revoke(login)
+        created = self.one(
+            """INSERT INTO enrollments(login,digest,issuer,issuer_epoch,roles,max_amount,category,expires,recovery_epoch)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+interval '30 minutes',%s) RETURNING expires""",
+            (
+                login,
+                hashed,
+                issuer.user if issuer else None,
+                issuer.epoch if issuer else None,
+                row["roles"],
+                row["max_amount"],
+                row["category"],
+                state["epoch"],
+            ),
+        )
+        self.event(
+            issuer.user if issuer else "system/operator", "recovery_issued", login, {"ticket": ticket}
+        )
+        return created["expires"]
+
     def enrollment(self, hashed: str) -> dict:
         row = self.db.execute(
-            """SELECT login,issuer,issuer_epoch,roles,max_amount,category,expires
+            """SELECT login,issuer,issuer_epoch,roles,max_amount,category,expires,recovery_epoch
          FROM enrollments WHERE digest=%s AND expires>clock_timestamp()""",
             (hashed,),
         ).fetchone()
         if not row:
             raise Failure("Проверьте приглашение или запросите новое", 403)
         if row["issuer"]:
+            self.lock_login(row["issuer"], row["login"])
             issuer = self.actor(row["issuer"])
             if issuer.epoch != row["issuer_epoch"] or "owner" not in issuer.roles:
                 raise Failure("Проверьте приглашение или запросите новое", 403)
+        elif row["recovery_epoch"] is not None:
             self.lock_login(row["login"])
         else:
             self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,211))", (self.org,))
+        if (
+            row["recovery_epoch"] is not None
+            and not self.db.execute(
+                """SELECT 1 FROM members m JOIN organizations o USING(org) WHERE m.login=%s AND m.epoch=%s
+            AND m.enabled AND o.enabled AND m.second_factor IS NULL FOR UPDATE OF m FOR SHARE OF o""",
+                (row["login"], row["recovery_epoch"]),
+            ).fetchone()
+        ):
+            raise Failure("Запросите новый код восстановления", 403)
         if not self.db.execute(
             "SELECT 1 FROM enrollments WHERE digest=%s AND expires>clock_timestamp() FOR UPDATE",
             (hashed,),
@@ -86,7 +131,8 @@ class AccessRepository(CalculationRepository):
 
     def withdraw(self, actor: Actor, login: str) -> None:
         result = self.db.execute(
-            "DELETE FROM enrollments WHERE login=%s AND issuer IS NOT NULL", (login,)
+            "DELETE FROM enrollments WHERE login=%s AND (issuer IS NOT NULL OR recovery_epoch IS NOT NULL)",
+            (login,),
         )
         if not result.rowcount:
             raise Failure("Приглашение уже использовано или отозвано", 409)
@@ -169,7 +215,7 @@ class AccessRepository(CalculationRepository):
     def revoke(self, login: str) -> None:
         self.db.execute("DELETE FROM sessions WHERE login=%s", (login,))
         self.db.execute("DELETE FROM connectors WHERE login=%s", (login,))
-        self.db.execute("DELETE FROM enrollments WHERE issuer=%s", (login,))
+        self.db.execute("DELETE FROM enrollments WHERE issuer=%s OR login=%s", (login, login))
 
     def credentials(self, login: str) -> dict | None:
         return self.db.execute(
@@ -226,14 +272,15 @@ class AccessRepository(CalculationRepository):
     def settings(self) -> dict:
         return {
             "invitations": self.db.execute(
-                """SELECT login,roles,category,max_amount,issuer,expires FROM enrollments
-                WHERE issuer IS NOT NULL AND expires>clock_timestamp() ORDER BY login"""
+                """SELECT login,roles,category,max_amount,issuer,expires,recovery_epoch IS NOT NULL AS recovery
+                FROM enrollments WHERE (issuer IS NOT NULL OR recovery_epoch IS NOT NULL)
+                AND expires>clock_timestamp() ORDER BY login"""
             ).fetchall(),
             "organization": self.one("SELECT name,separate,quota,config_version FROM organizations"),
             "preferences": self.preferences(),
             "assortment": self.assortment(),
             "members": self.db.execute(
-                "SELECT login,roles,max_amount,category,enabled FROM members ORDER BY login"
+                "SELECT login,roles,max_amount,category,enabled,second_factor IS NULL AS needs_factor FROM members ORDER BY login"
             ).fetchall(),
             "warehouses": self.db.execute(
                 "SELECT id,name,division FROM warehouses ORDER BY name"

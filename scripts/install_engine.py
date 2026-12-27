@@ -267,4 +267,4 @@ class Installation:
 
     def invite(self):
         self.health()
-        self.task("onboard", "onboard", "--org", self.state["org"], "--login", self.state["login"])
+        self.task("onboard", "onboard", "--org=" + self.state["org"], "--login=" + self.state["login"])

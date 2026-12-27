@@ -195,6 +195,7 @@ export function Catalog({
           const lead = data.members.some(
             (m) =>
               m.enabled &&
+              !m.needs_factor &&
               m.roles.includes("manager") &&
               Number(m.max_amount) > 0 &&
               (m.category === "all" || m.category === item.code),
