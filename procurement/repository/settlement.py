@@ -4,20 +4,18 @@ from pydantic import TypeAdapter
 from procurement.domain.settlement import Acceptance, Arrival, Reconciliation
 from procurement.domain.types import Actor, Draft, Failure
 from procurement.repository.base import body
+from procurement.repository.cabinet import BASELINE
 from procurement.repository.operations import OperationsRepository
 
-TOTALS = """WITH estimates AS (
+TOTALS = (
+    """WITH estimates AS (
     SELECT e.request_id,e.id,e.scenario,(s.body->'total'->>'amount')::numeric planned,
-    base.id reference_scenario,(base.body->'total'->>'amount')::numeric baseline
+    base.id reference_scenario,base.amount baseline
     FROM exports e JOIN scenarios s ON (e.org,e.scenario)=(s.org,s.id)
-    LEFT JOIN LATERAL (
-     SELECT c.id,c.body FROM scenarios c WHERE c.request_id=s.request_id AND c.revision=s.revision
-      AND c.created::date=s.created::date AND c.policy->>'objective'='current'
-      AND (c.policy-'objective'-'seconds')=(s.policy-'objective'-'seconds')
-      AND c.body->>'status'='current' AND c.body->'uncovered'='{}'::jsonb
-      ORDER BY c.created DESC LIMIT 1
-    ) base ON true
-) """
+"""
+    + BASELINE
+    + ") "
+)
 LATEST = """LEFT JOIN LATERAL (SELECT * FROM acceptances a WHERE a.draft=d.id ORDER BY version DESC LIMIT 1) a ON true"""
 FACT = TypeAdapter(Acceptance)
 DRAFT = TypeAdapter(Draft)

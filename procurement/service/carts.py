@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from procurement.domain.rules import exclusion
@@ -32,6 +32,12 @@ class CalculateCart:
             else:
                 accepted.append(pair)
         result = self.solver.solve(request, tuple(accepted), command.policy, reasons)
+        details = dict(result.reasons)
+        for pair in pairs:
+            key = f"{pair.code} / {pair.offer.id}"
+            if key in details:
+                details[key] = f"{pair.offer.supplier} · {pair.offer.sku} · {details[key]}"
+        result = replace(result, reasons=details)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
             store.save_scenario(actor, command, result, attempt=attempt)

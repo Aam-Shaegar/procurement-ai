@@ -119,3 +119,33 @@ def test_two_supplier_receipt_only_latest_history(db, tenant, imports):
         assert prices[100][0].amount == D("7.50")
         assert store.history_prices("17", "Центр", LINE) == {}
         assert store.history_prices("18", "Юг", LINE) == {}
+
+
+def test_matching_baseline_and_timed_out_order(db, tenant, imports):
+    buyer, manager, version = prepared(db, tenant, imports)
+    calc = CalculateCart(db, IntegerCart())
+    for name, policy in [
+        ("usual", Policy(objective="current")),
+        ("same", Policy(penalty=D("0.00"))),
+        ("strict", Policy(0)),
+        ("penalty", Policy(penalty=D("1.00"))),
+        ("split", Policy(split=True)),
+        ("late", Policy(seconds=1e-10)),
+    ]:
+        calc.execute(buyer, Calculation("17", version, policy, name), TODAY)
+    with db.transaction(buyer.org) as store:
+        options = {s["id"]: s for s in store.workspace("17", "lead")["scenarios"]}
+    assert options["same"]["baseline"] == 10800 and options["same"]["reference_scenario"] == "usual"
+    for name in ("strict", "penalty", "split"):
+        assert options[name]["baseline"] is None
+    limited = options["late"]
+    assert limited["active"] and limited["body"]["status"] == "feasible"
+    assert D(limited["body"]["gap"]) == 800 and D(limited["body"]["bound"]) == 10000
+    assert any("C-58" in reason and "5.8" in reason for reason in limited["body"]["reasons"].values())
+    RequestsService(db).submit(buyer, "17", version, "same", "По согласованным условиям", TODAY)
+    ApproveScenario(db).execute(
+        manager, ApprovalCommand("17", version, "same", "Проверено", True), TODAY
+    )
+    exchange = Exchange(db, WorkbookExport())
+    exchange.export(buyer, "17", version, "same", "E", TODAY, "file")
+    assert Settlement(db).view(manager, "17")["baseline"] == options["same"]["baseline"]

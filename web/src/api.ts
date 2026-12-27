@@ -142,6 +142,9 @@ export type Allocation = {
   arrival: string;
 };
 export type Result = {
+  active: boolean;
+  baseline: string | null;
+  reference_scenario: string | null;
   id: string;
   revision: number;
   policy: Policy;
@@ -278,10 +281,16 @@ export function describe(change: Record<string, unknown>) {
     );
   }
   if (change.supplier) return "Обновлены цены · " + change.supplier;
-  if (change.reviews)
+  if (Array.isArray(change.reviews)) {
+    const n = change.reviews.length;
+    const label = new Intl.PluralRules("ru-RU").select(n);
     return (
-      "Проверка соответствий · " + (change.reviews as unknown[]).length + " пар"
+      "Проверка соответствий · " +
+      qty(n) +
+      " " +
+      (label === "one" ? "пара" : label === "few" ? "пары" : "пар")
     );
+  }
   return "Заявка создана";
 }
 export const qty = (n: number | string) =>
@@ -359,20 +368,23 @@ export const version = (w: Workspace) => ({
   revision: w.request.number,
 });
 export const allowed = (r: Result) =>
-  ["optimal", "feasible", "current"].includes(r.body.status);
-export const best = (w: Workspace) =>
-  w.scenarios
-    .filter((r) => r.revision === w.request.number && allowed(r))
-    .sort(
-      (a, b) => Number(a.body.total.amount) - Number(b.body.total.amount),
-    )[0];
-export const baseline = (w: Workspace) =>
-  w.scenarios.find(
-    (s) =>
-      s.revision === w.request.number &&
-      s.policy.objective === "current" &&
-      allowed(s),
+  r.active && ["optimal", "feasible", "current"].includes(r.body.status);
+export function best(w: Workspace) {
+  const valid = w.scenarios.filter(
+    (r) => r.revision === w.request.number && allowed(r),
   );
+  if (
+    w.request.selected &&
+    ["pending", "approved", "exporting", "sent", "received"].includes(
+      w.request.phase,
+    )
+  ) {
+    return valid.find((r) => r.id === w.request.selected);
+  }
+  return valid.sort(
+    (a, b) => Number(a.body.total.amount) - Number(b.body.total.amount),
+  )[0];
+}
 export async function waitForJob(key: string, refresh: () => Promise<void>) {
   for (let attempt = 0; attempt < 360; attempt++) {
     const job = await api<Job>("/jobs/" + key);

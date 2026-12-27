@@ -55,24 +55,54 @@ test("PR-07 · два независимых сеанса и новая реви
     buyer.getByRole("heading", { name: "Матрица предложений" }),
   ).toBeVisible();
   await expect(buyer.getByText("C-58", { exact: false })).toBeVisible();
+  await expect(buyer.getByText("800 ₽", { exact: true })).toBeVisible();
   await capture(buyer, "matrix");
   await buyer.getByRole("button", { name: /C-58/ }).click();
   await expect(buyer.getByText(/нужно 8.8, предложено 5.8/)).toBeVisible();
   await capture(buyer, "review");
   await buyer.keyboard.press("Escape");
+  const stopped = await buyer.request.post("/v1/scenarios", {
+    headers: { "X-Procurement": "1" },
+    data: {
+      request_id: "17",
+      revision: 6,
+      key: "PR09",
+      policy: { tolerance: 5, seconds: 1e-10 },
+    },
+  });
+  expect(stopped.status()).toBe(202);
+  const job = await stopped.json();
+  await expect
+    .poll(
+      async () => (await (await buyer.request.get(job.report)).json()).state,
+    )
+    .toBe("done");
   await buyer.getByRole("button", { name: "Сценарии", exact: true }).click();
+  await buyer.getByRole("button", { name: /^Допустимый вариант/ }).click();
+  const stoppedDialog = buyer.getByRole("dialog");
+  await expect(stoppedDialog).toContainText(
+    /Нижняя граница 10\s?000 ₽ · Разрыв 800 ₽/,
+  );
+  await expect(stoppedDialog).toContainText(/10\s?800 ₽/);
+  await expect(stoppedDialog).toContainText("Оптимальность не доказана");
+  await capture(buyer, "timeout");
+  await buyer.keyboard.press("Escape");
   await buyer
-    .getByRole("button", { name: "Передать Минимум стоимости", exact: true })
+    .getByRole("button", { name: "Передать Допустимый вариант", exact: true })
     .click();
   await buyer
     .getByLabel("Почему выбран этот вариант")
-    .fill("Излишек 50 шт. в пределах 5%");
+    .fill("Поставщик А закрывает потребность без излишка. Разрыв 800 ₽.");
   await buyer.getByRole("button", { name: "Передать на согласование" }).click();
   await expect(
     buyer.getByText("На согласовании", { exact: true }).first(),
   ).toBeVisible();
   await login(lead, "lead");
   await lead.getByLabel("Комментарий к решению").fill("Согласовано");
+  await expect(lead.getByText(/В · C-58 · Класс прочности/)).toBeVisible();
+  await expect(
+    lead.getByRole("cell", { name: "Позиция M8-40", exact: true }),
+  ).toBeVisible();
   await capture(lead, "approval");
   expect(
     await lead
@@ -80,6 +110,9 @@ test("PR-07 · два независимых сеанса и новая реви
       .evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBeTruthy();
   await buyer.getByRole("button", { name: "Матрица цен" }).click();
+  await expect(
+    buyer.getByRole("article").filter({ hasText: "Полная стоимость" }),
+  ).toContainText(/10\s?800 ₽/);
   await buyer.getByRole("button", { name: /Изменить количество/ }).click();
   await buyer.getByLabel("Количество, шт.").fill("1250");
   await buyer.getByRole("button", { name: "Сохранить количество" }).click();

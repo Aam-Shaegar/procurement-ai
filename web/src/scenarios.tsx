@@ -14,7 +14,6 @@ import {
 import {
   allowed,
   api,
-  baseline,
   best,
   day,
   describe,
@@ -35,10 +34,12 @@ export function SummaryCards({ ctx }: { ctx: Context }) {
   const { work, go } = ctx;
   const { summary, request } = work;
   const chosen = best(work);
-  const current = baseline(work);
+  const current = chosen?.baseline;
   const saved =
     chosen && current
-      ? Number(current.body.total.amount) - Number(chosen.body.total.amount)
+      ? (Math.round(100 * Number(current)) -
+          Math.round(100 * Number(chosen.body.total.amount))) /
+        100
       : null;
   const rate = Math.round((100 * summary.covered) / summary.total);
   return (
@@ -74,8 +75,8 @@ export function SummaryCards({ ctx }: { ctx: Context }) {
         <strong>{saved !== null ? rub(saved) : "—"}</strong>
         <small>
           {current
-            ? "К варианту за " + rub(current.body.total.amount)
-            : "Рассчитайте текущий вариант"}
+            ? "К варианту за " + rub(current)
+            : "Нужен сопоставимый текущий вариант"}
         </small>
       </article>
       <button className="kpi" onClick={() => go("review")}>
@@ -193,6 +194,11 @@ function Details({ result }: { result: Result }) {
   const { body, policy } = result;
   return (
     <>
+      {!result.active && (
+        <p className="warning">
+          Срок цены или заявки истёк. Для нового заказа обновите условия.
+        </p>
+      )}
       <div className="terms">
         <span>
           Стоимость<b>{rub(body.total.amount)}</b>
@@ -226,6 +232,7 @@ function Details({ result }: { result: Result }) {
         <table className="allocation">
           <thead>
             <tr>
+              <th>Позиция</th>
               <th>Поставщик</th>
               <th>Артикул</th>
               <th>Уп.</th>
@@ -238,6 +245,7 @@ function Details({ result }: { result: Result }) {
           <tbody>
             {body.rows.map((row) => (
               <tr key={row.code + row.offer}>
+                <td data-name="Позиция">{row.code}</td>
                 <td data-name="Поставщик">{row.supplier}</td>
                 <td data-name="Артикул">{row.sku}</td>
                 <td data-name="Упаковок">{qty(row.packs)}</td>
@@ -261,7 +269,16 @@ function Details({ result }: { result: Result }) {
         </summary>
         {Object.entries(body.reasons).map(([k, v]) => (
           <p className="reason" key={k}>
-            <b>{k.split(" / ")[0]}</b> · {v}
+            <b>
+              {k === "solver"
+                ? "Расчёт"
+                : k === "coverage"
+                  ? "Покрытие"
+                  : k.includes(" / ")
+                    ? k.slice(0, k.lastIndexOf(" / "))
+                    : k}
+            </b>{" "}
+            · {v}
           </p>
         ))}
       </details>
@@ -405,7 +422,11 @@ export function Scenarios({
                 <strong>{rub(r.body.total.amount)}</strong>
                 <small>{qty(r.body.extra)} шт. сверх заявки</small>
               </div>
-              <State name={r.body.status} />
+              {r.active ? (
+                <State name={r.body.status} />
+              ) : (
+                <span className="warning">Срок истёк</span>
+              )}
               {can && allowed(r) && !compact ? (
                 <button
                   aria-label={"Передать " + scenarioName(r)}
@@ -510,7 +531,10 @@ export function Approval({ ctx }: { ctx: Context }) {
         </div>
         {selected ? (
           <>
-            <h3>{scenarioName(selected)}</h3>
+            <div className="between wrap">
+              <h3>{scenarioName(selected)}</h3>
+              <State name={selected.body.status} />
+            </div>
             <Details result={selected} />
           </>
         ) : (
@@ -540,7 +564,9 @@ export function Approval({ ctx }: { ctx: Context }) {
             </label>
             <div className="actions wrap">
               <button
-                disabled={busy || !note.trim()}
+                disabled={
+                  busy || !note.trim() || !selected || !allowed(selected)
+                }
                 className="primary"
                 onClick={() => decide(true)}
               >

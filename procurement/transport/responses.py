@@ -147,6 +147,9 @@ class Matrix(TypedDict):
 
 
 class CalculationInfo(TypedDict):
+    active: bool
+    baseline: Decimal | None
+    reference_scenario: str | None
     id: str
     revision: int
     policy: Policy

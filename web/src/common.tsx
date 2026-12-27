@@ -98,9 +98,13 @@ export function Modal({
   );
 }
 export const scenarioName = (s: Result) =>
-  s.policy.objective === "cost" && s.policy.tolerance === 0
-    ? "Без излишка"
-    : objective[s.policy.objective];
+  s.body.status === "feasible"
+    ? "Допустимый вариант"
+    : s.body.status === "incomplete"
+      ? "Известная стоимость"
+      : s.policy.objective === "cost" && s.policy.tolerance === 0
+        ? "Без излишка"
+        : objective[s.policy.objective];
 export function Metadata({ request }: { request: Head }) {
   return (
     <span className="muted">

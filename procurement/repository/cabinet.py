@@ -5,6 +5,16 @@ from procurement.domain.types import RULES, Actor, Verdict
 from procurement.repository.access import AccessRepository
 from procurement.repository.requests import LINES, OFFERS
 
+BASELINE = """ LEFT JOIN LATERAL (
+     SELECT c.id,(c.body->'total'->>'amount')::numeric amount FROM scenarios c
+     WHERE c.org=s.org AND c.request_id=s.request_id AND c.revision=s.revision
+      AND c.created::date=s.created::date AND c.policy->>'objective'='current'
+      AND (c.policy-'objective'-'seconds'-'penalty')=(s.policy-'objective'-'seconds'-'penalty')
+      AND (c.policy->>'penalty')::numeric=(s.policy->>'penalty')::numeric
+      AND c.body->>'status'='current' AND c.body->'uncovered'='{}'::jsonb
+      ORDER BY c.created DESC,c.id LIMIT 1
+    ) base ON true """
+
 SUMMARY = """WITH latest AS (
  SELECT DISTINCT ON (code,offer) code,offer,verdict FROM reviews
  WHERE request_id=%(id)s AND revision<=%(rev)s ORDER BY code,offer,revision DESC
@@ -86,8 +96,18 @@ class CabinetRepository(AccessRepository):
             (request_id,),
         ).fetchall()
         scenarios = self.db.execute(
-            "SELECT id,revision,policy,body,creator,created FROM scenarios WHERE request_id=%s ORDER BY (id=%s) DESC,created DESC LIMIT 30",
-            (request_id, head["selected"]),
+            """WITH recent AS (
+             SELECT * FROM scenarios WHERE request_id=%s ORDER BY (id=%s) DESC,created DESC,id LIMIT 30
+            )
+            SELECT s.id,s.revision,s.policy,s.body,s.creator,s.created,base.id reference_scenario,base.amount baseline,
+            v.due>=current_date AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(s.body->'rows') line JOIN offers o ON o.org=s.org AND o.id=line->>'offer'
+              WHERE (o.body->>'valid')::date<current_date
+            ) active
+            FROM recent s JOIN revisions v ON (v.org,v.request_id,v.number)=(s.org,s.request_id,s.revision)"""
+            + BASELINE
+            + " ORDER BY (s.id=%s) DESC,s.created DESC,s.id",
+            (request_id, head["selected"], head["selected"]),
         ).fetchall()
         decisions = self.db.execute(
             "SELECT actor,phase,note,revision,scenario,created FROM decisions WHERE request_id=%s ORDER BY created DESC LIMIT 30",

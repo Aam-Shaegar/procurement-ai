@@ -513,6 +513,21 @@
       },
       "CalculationInfo": {
         "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
           "body": {
             "$ref": "#/components/schemas/Scenario"
           },
@@ -532,12 +547,26 @@
           "policy": {
             "$ref": "#/components/schemas/Policy-Output"
           },
+          "reference_scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Scenario"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
           }
         },
         "required": [
+          "active",
+          "baseline",
+          "reference_scenario",
           "id",
           "revision",
           "policy",
