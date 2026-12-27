@@ -30,7 +30,7 @@ def as_text(value):
 def collect(rows, preview):
     result: list[list[str]] = []
     length = 0
-    for row in islice(rows, 25 if preview else MAX_ROWS + 1):
+    for row in islice(rows, 28 if preview else MAX_ROWS + 1):
         if len(row) > MAX_COLUMNS or len(result) == MAX_ROWS:
             raise ValueError("Превышено ограничение строк или столбцов")
         values = [as_text(value) for value in row]

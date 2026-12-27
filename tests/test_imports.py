@@ -7,7 +7,9 @@ from procurement.domain.imports import ImportCommand, Layout
 from procurement.domain.types import Failure
 from procurement.service.imports import ImportWorker
 from procurement.service.matching import SizeIndex
+from procurement.service.requests import RequestsService
 from tests.conftest import setup_tenant
+from tests.test_domain import REQUEST
 from tests.test_sheets import TERMS, workbook
 
 
@@ -93,3 +95,30 @@ def test_bad_digest(db, tenant, imports):
             assert not store.db.execute("SELECT id FROM offers").fetchall()
     finally:
         imports.objects.put(buyer.org, command.digest, original)
+
+
+def test_template_changed_between_requests(db, tenant, imports):
+    buyer, _ = tenant
+    RequestsService(db).create(buyer, replace(REQUEST, id="18", number=1), "Вторая заявка")
+    first = file_command(imports, buyer, workbook())
+    second = replace(file_command(imports, buyer, workbook(True)), request_id="18")
+    previous = imports.enqueue(buyer, first)
+    key = imports.enqueue(buyer, second)
+    worker = ImportWorker(imports, SizeIndex)
+    assert worker.run(buyer.org) and worker.run(buyer.org)
+    with db.transaction(buyer.org) as store:
+        assert store.job_report(previous)["state"] == "done"
+        report = store.job_report(key)
+        assert report["state"] == "failed" and report["result"]["status"] == 409
+        assert store.template("А")["mapping"]["price"] == 3
+        assert store.current("18").batches == {}
+        assert store.one("SELECT count(*) n FROM usage_entries")["n"] == 1
+    with pytest.raises(Failure, match="структура"):
+        imports.enqueue(buyer, second)
+    assert imports.enqueue(buyer, replace(second, accept_changes=True)) == key
+    assert worker.run(buyer.org)
+    with db.transaction(buyer.org) as store:
+        assert store.job_report(key)["result"]["template"] == 2
+        assert store.template("А")["mapping"]["price"] == 2
+        assert store.current("18").batches == {"А": key}
+        assert store.one("SELECT count(*) n FROM usage_entries")["n"] == 2

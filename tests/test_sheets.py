@@ -95,3 +95,59 @@ def test_conflicting_grade():
     with pytest.raises(Failure):
         specification({"name": "Болт M8x40 5.8", "strength": "8.8"})
     assert specification({"name": "Болт М8х1,25х40 8.8"}).strength == "8.8"
+
+
+def test_last_allowed_header_and_duplicate_price():
+    rows = (
+        ("Оглавление\n" * 24) + "Артикул;Название;Фасовка;Цена;Остаток\nA;Болт М8×40 8.8;100;750;20\n"
+    ).encode()
+    result = preview(SheetReader().read(rows, "a.csv"))[0]
+    assert result["header"] == 25
+    assert result["sample"][25][3] == "750"
+    layout = Layout("CSV", result["header"], result["mapping"])
+    assert validate_layout(layout, result["sample"]) == result["headers"]
+    with pytest.raises(Failure):
+        Layout("CSV", 26, result["mapping"])
+    ambiguous = [result["headers"] + ["Цена за упаковку"], result["sample"][25] + ["900"]]
+    page = preview({"CSV": ambiguous})[0]
+    assert "price" not in page["mapping"]
+    with pytest.raises(Failure, match="Цена"):
+        validate_layout(Layout("CSV", 1, page["mapping"]), ambiguous)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Болт М8×40 класс 8.8 / 5.8",
+        "Болт М8×40 или М8×60 8.8",
+        "Болт М8×40 8.8 DIN 933 DIN 931",
+    ],
+)
+def test_ambiguous_specification_needs_clarification(title):
+    with pytest.raises(Failure, match="Неоднознач"):
+        specification({"name": title})
+
+
+def test_pitch_spelling_and_standard():
+    spec = specification(
+        {"name": "Болт М8×1,25×40 8.8 DIN-933", "pitch": "1.250", "standard": "DIN 933"}
+    )
+    assert str(spec.pitch) == "1.250" and spec.standard == "din933"
+    assert specification({"name": "Болт М8×40 8.8 ГОСТ 7798-70"}).standard == "гост7798-70"
+
+
+def test_identifiers_fit_the_api_and_detail_matches_the_cell():
+    headers = ["Артикул", "Название", "Фасовка", "Цена", "Остаток", "Минимум", "Кратность"]
+    line = ["A", "Болт М8×40 8.8", "100", "750", "20", "1", "1"]
+    layout = layout_of({"CSV": [headers, line]})
+    for i, bad in [(0, "X" * 257), (2, "100000001"), (4, "100000001"), (5, "0"), (6, "0")]:
+        broken = line.copy()
+        broken[i] = bad
+        problem = parse_offer(broken, layout, TERMS, "Центр", "job", 2)
+        assert not problem.offer and problem.issues[0]["cell"] == address(i, 2)
+    demand = [["Код", "Название", "Количество"], ["X" * 96, line[1], "1200"]]
+    source = layout_of({"CSV": demand})
+    assert demand_lines(source, demand, "file")[0].code == "X" * 96
+    demand[1][0] += "X"
+    with pytest.raises(Failure, match="96"):
+        demand_lines(source, demand, "file")

@@ -169,7 +169,11 @@ export type Job = {
   processed: number;
   errors: number;
   attempt: number;
-  result: { message?: string; status?: string };
+  result: {
+    message?: string;
+    status?: string | number;
+    template_changed?: boolean;
+  };
   updated: string;
   supplier: string | null;
   file_id: string | null;

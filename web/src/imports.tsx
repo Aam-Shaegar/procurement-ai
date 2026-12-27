@@ -46,21 +46,42 @@ type ImportProps = {
   user: Profile;
   ctx?: Context;
   created?: (id: string) => void;
-  initial?: Uploaded;
+  initial?: { file: Uploaded; supplier: string };
 };
+type Template = Pick<Layout, "mapping"> & {
+  headers: string[];
+  version: number;
+};
+
+function suggested(
+  page: Uploaded["preview"][number],
+  template?: Template,
+): Layout {
+  const { sheet, header, mapping } = page;
+  const match =
+    template &&
+    page.sample
+      .slice(0, 25)
+      .findIndex(
+        (row) => JSON.stringify(row) === JSON.stringify(template.headers),
+      );
+  if (template && match !== undefined && match >= 0)
+    return { sheet, header: match + 1, mapping: template.mapping };
+  return { sheet, header, mapping };
+}
+
 export function FileForm({ user, ctx, created, initial }: ImportProps) {
-  const [file, setFile] = useState<Uploaded | undefined>(initial);
+  const [file, setFile] = useState<Uploaded | undefined>(initial?.file);
   const [index, select] = useState(0);
   const page = file?.preview[index];
-  const [layout, setLayout] = useState<Layout>();
+  const [manual, setLayout] = useState<Layout>();
   const [error, setError] = useState("");
   const [busy, working] = useState(false);
   const [supplier, setSupplier] = useState(
-    ctx?.work.request.suppliers[0] || "",
+    initial?.supplier || ctx?.work.request.suppliers[0] || "",
   );
-  const [template, setTemplate] = useState<
-    Layout & { headers: string[]; version: number }
-  >();
+  const [template, setTemplate] = useState<Template>();
+  const layout = manual ?? (page && suggested(page, template));
   const [accept, setAccept] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -70,34 +91,31 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
     template &&
     layout &&
     (JSON.stringify(template.headers) !== JSON.stringify(headers) ||
+      Object.keys(template.mapping).length !==
+        Object.keys(layout.mapping).length ||
       Object.entries(template.mapping).some(
         ([k, v]) => layout.mapping[k] !== v,
       ));
   const required = ctx
     ? ["sku", "name", "pack", "price", "stock"]
     : ["sku", "name", "quantity"];
-  useEffect(() => {
-    if (page)
-      setLayout({
-        sheet: page.sheet,
-        header: page.header,
-        mapping: page.mapping,
-      });
+  function resetLayout() {
+    setLayout(undefined);
     setAccept(false);
-  }, [page]);
+    setConfirm(false);
+    setError("");
+  }
   useEffect(() => {
     const ctrl = new AbortController();
-    setTemplate(undefined);
-    setAccept(false);
     if (supplier)
-      api<Layout & { headers: string[]; version: number }>(
+      api<Template | null>(
         "/templates?supplier=" + encodeURIComponent(supplier),
         "GET",
         undefined,
         ctrl.signal,
       )
         .then((result) => {
-          if (result) setTemplate(result);
+          if (result && !ctrl.signal.aborted) setTemplate(result);
         })
         .catch((e) => {
           if (!ctrl.signal.aborted) setError(e.message);
@@ -112,6 +130,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
     working(true);
     try {
       const r = await api<Uploaded>("/files", "POST", form);
+      resetLayout();
       setFile(r);
       select(0);
     } catch (e) {
@@ -237,7 +256,12 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
           Поставщик
           <select
             value={supplier}
-            onChange={(e) => setSupplier(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              resetLayout();
+              setTemplate(undefined);
+              setSupplier(e.target.value);
+            }}
           >
             {ctx.work.request.suppliers.map((s) => (
               <option key={s}>{s}</option>
@@ -290,7 +314,11 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                 type="button"
                 className="icon"
                 aria-label="Сменить файл"
-                onClick={() => setFile(undefined)}
+                disabled={busy}
+                onClick={() => {
+                  resetLayout();
+                  setFile(undefined);
+                }}
               >
                 <X />
               </button>
@@ -300,7 +328,10 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                 Лист
                 <select
                   value={index}
-                  onChange={(e) => select(Number(e.target.value))}
+                  onChange={(e) => {
+                    resetLayout();
+                    select(Number(e.target.value));
+                  }}
                 >
                   {file.preview.map((p, i) => (
                     <option value={i} key={p.sheet}>
@@ -316,13 +347,14 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                   min={1}
                   max={Math.min(25, page.sample.length)}
                   value={layout.header}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    setAccept(false);
                     setLayout({
                       ...layout,
                       header: Number(e.target.value),
                       mapping: {},
-                    })
-                  }
+                    });
+                  }}
                 />
               </label>
             </div>
@@ -508,7 +540,11 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
 export function ImportCenter({ ctx }: { ctx: Context }) {
   const { user, work, run, refresh } = ctx;
   const [job, choose] = useState<Job>();
-  const [saved, edit] = useState<Uploaded>();
+  const [saved, edit] = useState<{
+    file: Uploaded;
+    supplier: string;
+    key: number;
+  }>();
   const [offset, setOffset] = useState(0);
   const report = (id: string, n = 0) =>
     run(async () => {
@@ -525,7 +561,7 @@ export function ImportCenter({ ctx }: { ctx: Context }) {
       <section className="card panel stack">
         <h2>Прайсы поставщиков</h2>
         <FileForm
-          key={saved?.id || "new"}
+          key={saved?.key || "new"}
           user={user}
           ctx={ctx}
           initial={saved}
@@ -561,11 +597,20 @@ export function ImportCenter({ ctx }: { ctx: Context }) {
                     <FolderOpen />
                     Отчёт
                   </button>
-                  {j.file_id && (
+                  {j.file_id && j.supplier && (
                     <button
                       onClick={() =>
                         run(async () => {
-                          edit(await api<Uploaded>("/files/" + j.file_id));
+                          const file = await api<Uploaded>(
+                            "/files/" + j.file_id,
+                          );
+                          const supplier = j.supplier;
+                          if (supplier)
+                            edit((previous) => ({
+                              file,
+                              supplier,
+                              key: (previous?.key ?? 0) + 1,
+                            }));
                           window.scrollTo(0, 0);
                         })
                       }
@@ -574,6 +619,7 @@ export function ImportCenter({ ctx }: { ctx: Context }) {
                     </button>
                   )}
                   {j.state !== "done" &&
+                    !j.result.template_changed &&
                     (["failed", "cancelled"].includes(j.state) ? (
                       <button onClick={() => manage(j.id, "retry")}>
                         Повторить

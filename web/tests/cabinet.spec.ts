@@ -239,8 +239,45 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(buyer.getByText("Готово", { exact: true })).toBeVisible();
   await buyer.getByRole("button", { name: "Колонки" }).click();
   await expect(buyer.getByLabel("Назначение колонки 4")).toHaveValue("price");
+  await buyer.getByRole("button", { name: "Сменить файл" }).click();
+  const supplier = buyer.getByRole("combobox", {
+    name: "Поставщик",
+    exact: true,
+  });
+  await supplier.selectOption("Б");
+  await buyer.locator("input[type=file]").setInputFiles({
+    name: "two-prices.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "Прайс;;;;;\n".repeat(24) +
+        "Артикул;Название;Фасовка;Цена;Остаток;Цена\nB-88;Болт M8x40 8.8;250;2000;10;2500\n",
+    ),
+  });
+  await expect(buyer.getByLabel("Строка заголовков")).toHaveValue("25");
+  await expect(buyer.getByText("B-88", { exact: true })).toBeVisible();
+  const submit = buyer.getByRole("button", { name: "Начать импорт" });
+  const price = buyer.getByLabel("Назначение колонки 4", { exact: true });
+  const otherPrice = buyer.getByLabel("Назначение колонки 6", { exact: true });
+  await expect(price).toHaveValue("");
+  await expect(otherPrice).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await price.selectOption("price");
+  await buyer.getByLabel("Доставка за заказ").fill("0");
+  await buyer.getByLabel("Подтверждаю новую схему").check();
+  await submit.click();
+  await expect(buyer.getByText("Готово", { exact: true })).toHaveCount(2);
+  await supplier.selectOption("А");
+  await buyer
+    .locator(".job")
+    .filter({ hasText: "Поставщик Б" })
+    .getByRole("button", { name: "Колонки" })
+    .click();
+  await expect(supplier).toHaveValue("Б");
+  await expect(price).toHaveValue("price");
+  await expect(otherPrice).toHaveValue("");
+  await expect(buyer.getByLabel("Подтверждаю новую схему")).toHaveCount(0);
   await buyer.getByRole("button", { name: "Матрица цен" }).click();
-  await expect(buyer.getByText("Идентично")).toBeVisible();
+  await expect(buyer.getByText("Идентично")).toHaveCount(2);
   const analyst = await browser.newPage();
   await login(analyst, "analyst", false);
   await expect(

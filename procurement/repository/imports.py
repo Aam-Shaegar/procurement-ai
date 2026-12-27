@@ -40,21 +40,37 @@ class ImportRepository(Requests, Accounts):
             (supplier,),
         ).fetchone()
 
-    def queue_import(self, actor: Actor, command: ImportCommand, headers: list[str]) -> str:
+    def queue_import(
+        self, actor: Actor, command: ImportCommand, headers: list[str], template_version: int
+    ) -> str:
         payload = body(command).obj
         fingerprint = {key: payload[key] for key in ("digest", "layout", "terms")}
         source = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
         head = self.head(command.request_id, lock=True)
         supplier = command.terms.supplier
         existing = self.db.execute(
-            "SELECT id FROM jobs WHERE kind='import' AND request_id=%s AND source=%s AND (revision=%s OR id=%s OR state IN ('queued','running')) LIMIT 1",
+            """SELECT id,actor,state,result FROM jobs WHERE kind='import' AND request_id=%s
+            AND source=%s AND (revision=%s OR id=%s OR state IN ('queued','running'))
+            LIMIT 1 FOR UPDATE""",
             (command.request_id, source, command.revision, head["batches"].get(supplier)),
         ).fetchone()
-        if existing:
+        if existing and not (
+            existing["state"] == "failed" and existing["result"].get("template_changed")
+        ):
             return existing["id"]
         self.head(command.request_id, command.revision)
         if supplier not in head["suppliers"] or head["phase"] in {"exporting", "sent", "received"}:
             raise Failure("Импорт для этого поставщика недоступен", 409)
+        if existing:
+            if existing["actor"] != actor.user:
+                raise Failure("Вернуться к заданию может его автор", 403)
+            self.db.execute(
+                """UPDATE jobs SET state='queued',updated=now(),lease=NULL,result='{}',
+                max_attempt=attempt+3,payload=payload || %s WHERE id=%s""",
+                (Jsonb({"template_version": template_version, "command": payload}), existing["id"]),
+            )
+            self.event(actor.user, "template_reviewed", existing["id"], {"version": template_version})
+            return existing["id"]
         key = uuid4().hex
         self.db.execute(
             "INSERT INTO jobs(id,kind,request_id,revision,source,actor,payload) VALUES(%s,'import',%s,%s,%s,%s,%s)",
@@ -69,6 +85,7 @@ class ImportRepository(Requests, Accounts):
                         "command": payload,
                         "catalog": head["catalog"],
                         "headers": headers,
+                        "template_version": template_version,
                         "previous": head["batches"].get(supplier),
                     }
                 ),
@@ -198,6 +215,12 @@ class ImportRepository(Requests, Accounts):
         headers = row["payload"]["headers"]
         mapping = job.command.layout.mapping
         if not old or old["headers"] != headers or old["mapping"] != mapping:
+            if old and row["payload"].get("template_version") != old["version"]:
+                raise Failure(
+                    "Шаблон поставщика изменился во время импорта. Откройте «Колонки» и проверьте схему",
+                    409,
+                    template_changed=True,
+                )
             version = old["version"] + 1 if old else 1
             self.db.execute(
                 "INSERT INTO templates(supplier,version,headers,mapping) VALUES(%s,%s,%s,%s)",

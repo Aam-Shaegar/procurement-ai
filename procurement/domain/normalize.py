@@ -44,12 +44,17 @@ def preview(sheets: dict[str, list[list[str]]]) -> list[dict]:
     for sheet, rows in sheets.items():
         best: dict[str, int] = {}
         header = 1
-        for n, row in enumerate(rows, 1):
-            mapping = {
-                LOOKUP[v]: i
-                for i, cell in enumerate(row)
-                if (v := cell.strip().casefold().rstrip(".")) in LOOKUP
-            }
+        for n, row in enumerate(rows[:25], 1):
+            mapping = {}
+            duplicates = set()
+            for i, cell in enumerate(row):
+                field = LOOKUP.get(cell.strip().casefold().rstrip("."))
+                if field:
+                    if field in mapping:
+                        duplicates.add(field)
+                    mapping[field] = i
+            for field in duplicates:
+                del mapping[field]
             if len(mapping) > len(best):
                 best = mapping
                 header = n
@@ -60,7 +65,7 @@ def preview(sheets: dict[str, list[list[str]]]) -> list[dict]:
                     "header": header,
                     "mapping": best,
                     "headers": rows[header - 1],
-                    "sample": rows[:25],
+                    "sample": rows[:28],
                 }
             )
     if not result:
@@ -109,27 +114,41 @@ def fields(row: list[str], layout: Layout) -> dict[str, str]:
     return {key: row[col].strip() if col < len(row) else "" for key, col in layout.mapping.items()}
 
 
+def standard_code(value: str) -> str:
+    value = normalized(value)
+    match = STANDARD.fullmatch(value)
+    return match[1] + match[2] if match else value.replace(" ", "")
+
+
 def specification(values: dict[str, str]) -> Specification:
     title = normalized(values["name"])
-    size = SIZE.search(title)
-    grade = GRADE.search(SIZE.sub(" ", title))
-    standard = STANDARD.search(title)
+    sizes = {match.groups() for match in SIZE.finditer(title)}
+    grades = {match[0].replace(",", ".") for match in GRADE.finditer(SIZE.sub(" ", title))}
+    standards = {standard_code(match[0]) for match in STANDARD.finditer(title)}
+    if len(sizes) > 1 or len(grades) > 1 or len(standards) > 1:
+        raise Failure("Неоднозначные размер, класс или стандарт. Разделите варианты по строкам")
+    diameter, pitch, length = next(iter(sizes), ("", "", ""))
     kind = "болт" if re.search(r"\b(болт|bolt|болты)\b", title) else ""
     if re.search(r"\b(винт|гайка|шуруп|шайба|screw|nut)\b", title):
         kind = "другой крепёж"
     raw = {
-        "diameter": size[1] if size else "",
-        "length": size[3] if size else "",
-        "pitch": size[2] if size and size[2] else "",
-        "strength": grade[0] if grade else "",
-        "standard": standard[0] if standard else "",
+        "diameter": diameter,
+        "length": length,
+        "pitch": pitch or "",
+        "strength": next(iter(grades), ""),
+        "standard": next(iter(standards), ""),
     }
     for key, extracted in raw.items():
         source = values.get(key, "") or extracted
-        if extracted and normalized(source).replace(" ", "").replace(",", ".") != normalized(
-            extracted
-        ).replace(" ", "").replace(",", "."):
-            raise Failure(f"{TITLE[key]}: расходятся название и колонка")
+        if extracted and source != extracted:
+            if key == "standard":
+                same = standard_code(source) == extracted
+            elif key == "strength":
+                same = source.replace(",", ".") == extracted
+            else:
+                same = number(source) == number(extracted)
+            if not same:
+                raise Failure(f"{TITLE[key]}: расходятся название и колонка")
         raw[key] = source.replace(",", ".")
     if raw["strength"] and not GRADE.fullmatch(raw["strength"]):
         raise Failure("Проверьте класс прочности")
@@ -138,7 +157,7 @@ def specification(values: dict[str, str]) -> Specification:
         count(raw["diameter"]) if raw["diameter"] else None,
         count(raw["length"]) if raw["length"] else None,
         raw["strength"] or None,
-        normalized(raw["standard"]).replace(" ", ""),
+        standard_code(raw["standard"]),
         normalized(values.get("coating", "")),
         number(raw["pitch"]) if raw["pitch"] else None,
     )
@@ -165,6 +184,8 @@ def demand_lines(layout: Layout, rows: list[list[str]], file_id: str) -> tuple[L
         try:
             if any(v.startswith("=") for v in data.values()):
                 raise Failure("Замените формулы проверенными значениями")
+            if len(data["sku"]) > 96:
+                raise Failure("Код потребности должен содержать не более 96 символов")
             spec = specification(data)
             if spec.kind != "болт" or not all((spec.diameter, spec.length, spec.strength)):
                 raise Failure("Для эталона укажите болт, размер и класс")
@@ -222,15 +243,23 @@ def parse_offer(
         spec = specification(values)
         field = "pack"
         pack = pieces(values[field], values.get("unit", ""))
-        if pack < 1:
+        if not 1 <= pack <= 100_000_000:
             raise ValueError
         field = "stock"
         stock = count(values[field])
+        if stock > 100_000_000:
+            raise ValueError
         field = "minimum"
         minimum = count(values.get(field, "1"))
+        if not 1 <= minimum <= 100_000_000:
+            raise ValueError
         field = "step"
         step = count(values.get(field, "1"))
+        if not 1 <= step <= 100_000_000:
+            raise ValueError
         field = "sku"
+        if not values[field] or len(values[field]) > 256:
+            raise Failure("Укажите артикул поставщика длиной до 256 символов")
         source = f"{layout.sheet}!{address(layout.mapping['price'], n)}"
         offer = Offer(
             f"{batch}:{n}",
