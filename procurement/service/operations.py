@@ -18,6 +18,7 @@ AUDIENCE = {
     "contract": (Role.OWNER,),
     "connector_rotated": (Role.OWNER,),
     "rights": (Role.OWNER,),
+    "credentials_rotated": (Role.OWNER,),
 }
 
 

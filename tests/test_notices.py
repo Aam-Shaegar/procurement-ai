@@ -39,6 +39,7 @@ def test_outbox_dedup_rights_and_redaction(db, tenant):
     with db.transaction(buyer.org) as store:
         reduced = replace(manager, roles=frozenset({Role.ANALYST}))
         store.change_access(owner, reduced, True)
+        reduced = store.actor(reduced.user, True)
     with pytest.raises(Failure, match="Права изменились"):
         service.inbox(manager)
     assert not service.inbox(reduced)["items"]

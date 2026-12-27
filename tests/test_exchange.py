@@ -166,6 +166,7 @@ def test_submitter_cannot_approve_someone_elses_request(db, tenant, imports):
     with db.transaction(buyer.org) as store:
         dual = replace(manager, roles=frozenset({Role.BUYER, Role.MANAGER}))
         store.change_access(buyer, dual, True)
+        dual = store.actor(dual.user, True)
     CalculateCart(db, IntegerCart()).execute(
         buyer, Calculation("17", version, Policy(), "price"), TODAY
     )

@@ -48,6 +48,7 @@ class Base:
             row["max_amount"],
             row["category"],
             mfa,
+            row["epoch"],
         )
 
     def check_actor(self, actor: Actor) -> None:

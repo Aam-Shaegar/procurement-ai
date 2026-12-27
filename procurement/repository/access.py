@@ -36,14 +36,38 @@ class AccessRepository(CalculationRepository):
         self.db.execute("UPDATE organizations SET separate=%s,quota=%s", (separate, quota))
         self.event(by, "rules_updated", self.org, {"separate": separate, "quota": quota})
 
-    def add_member(self, member: Actor, password_hash: str, encrypted: str, by: str) -> None:
+    def add_member(
+        self, member: Actor, password_hash: str, encrypted: str, by: str, enabled: bool = True
+    ) -> None:
         result = self.db.execute(
-            "INSERT INTO members(login,roles,max_amount,category,password_hash,second_factor) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-            (member.user, list(member.roles), member.limit, member.category, password_hash, encrypted),
+            "INSERT INTO members(login,roles,max_amount,category,password_hash,second_factor,enabled) VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            (
+                member.user,
+                list(member.roles),
+                member.limit,
+                member.category,
+                password_hash,
+                encrypted,
+                enabled,
+            ),
         )
         if not result.rowcount:
             raise Failure("Участник уже существует", 409)
-        self.event(by, "member_created", member.user, {"roles": sorted(member.roles)})
+        self.event(
+            by, "member_created", member.user, {"roles": sorted(member.roles), "enabled": enabled}
+        )
+
+    def rotate_credentials(self, login: str, password_hash: str, encrypted: str, by: str) -> None:
+        self.one(
+            "UPDATE members SET password_hash=%s,second_factor=%s,epoch=epoch+1,last_counter=-1 WHERE login=%s RETURNING login",
+            (password_hash, encrypted, login),
+        )
+        self.revoke(login)
+        self.event(by, "credentials_rotated", login, {})
+
+    def revoke(self, login: str) -> None:
+        self.db.execute("DELETE FROM sessions WHERE login=%s", (login,))
+        self.db.execute("DELETE FROM connectors WHERE login=%s", (login,))
 
     def credentials(self, login: str) -> dict | None:
         return self.db.execute(
@@ -86,7 +110,7 @@ class AccessRepository(CalculationRepository):
             "UPDATE members SET roles=%s,max_amount=%s,category=%s,enabled=%s,epoch=epoch+1 WHERE login=%s RETURNING login",
             (list(member.roles), member.limit, member.category, enabled, member.user),
         )
-        self.db.execute("DELETE FROM sessions WHERE login=%s", (member.user,))
+        self.revoke(member.user)
         self.event(
             by.user,
             "rights",

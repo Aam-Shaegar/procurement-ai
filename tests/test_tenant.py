@@ -48,6 +48,10 @@ def test_private_exit(db, tenant, imports, tmp_path, monkeypatch):
         access(conn, org, True, "lab-reconnect")
     with pytest.raises(Failure):
         exchange.authenticate(token)
+    with pytest.raises(Failure, match="Права изменились"):
+        exchange.status(buyer, "17")
+    with db.transaction(org) as store:
+        buyer = store.actor(buyer.user, True)
     assert exchange.status(buyer, "17")[0]["number"] == "D-1"
     with maintenance(dsn, org) as conn:
         access(conn, org, False, "lab-stop-2")

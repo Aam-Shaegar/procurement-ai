@@ -30,6 +30,7 @@ export function Admin() {
   const [seed, saveSeed] = useState("");
   const [token, saveToken] = useState("");
   const [rotate, confirmRotation] = useState(false);
+  const [reset, showReset] = useState(false);
   const issue = async (login: string) => {
     working(true);
     try {
@@ -105,6 +106,7 @@ export function Admin() {
                 className="history"
                 onClick={() => {
                   confirmRotation(false);
+                  showReset(false);
                   edit(member);
                 }}
               >
@@ -185,115 +187,183 @@ export function Admin() {
           title={user.login || "Новый пользователь"}
           close={() => {
             edit(undefined);
+            showReset(false);
             setError("");
           }}
         >
-          <form
-            className="modalbody stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              save(
-                "/settings/members",
-                {
-                  login: f.get("login"),
-                  roles: f.getAll("roles"),
-                  limit: f.get("limit"),
-                  category: f.get("category"),
-                  enabled: f.has("enabled"),
-                  ...(!user.login ? { password: f.get("password") } : {}),
-                },
-                !user.login,
-              );
-            }}
-          >
-            {error && <p className="error">{error}</p>}
-            {user.enabled &&
-              user.login &&
-              user.roles.length === 1 &&
-              user.roles[0] === "connector" && (
-                <div className="stack">
-                  {rotate && (
-                    <p className="warning">
-                      Прежний токен перестанет действовать. Обновите секрет в
-                      1С.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      rotate ? issue(user.login) : confirmRotation(true)
-                    }
-                  >
-                    {rotate ? "Подтвердить замену" : "Выпустить токен 1С"}
-                  </button>
-                </div>
+          {reset && user.login ? (
+            <form
+              className="modalbody stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const fields = new FormData(e.currentTarget);
+                save(
+                  "/settings/members/" +
+                    encodeURIComponent(user.login) +
+                    "/credentials",
+                  { password: fields.get("password") },
+                  true,
+                );
+              }}
+            >
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
               )}
-            <label>
-              Логин
-              <input
-                name="login"
-                required
-                defaultValue={user.login}
-                readOnly={!!user.login}
-              />
-            </label>
-            {!user.login && (
+              <p className="warning">
+                Все сессии сотрудника и его токен обмена будут отозваны.
+                Передайте сотруднику новый ключ TOTP. Права и состояние входа
+                сохранятся.
+              </p>
               <label>
-                Пароль от 14 знаков
+                Новый пароль от 14 знаков
                 <input
-                  name="password"
-                  autoComplete="new-password"
                   type="password"
+                  autoComplete="new-password"
+                  name="password"
                   minLength={14}
+                  maxLength={256}
                   required
                 />
               </label>
-            )}
-            <div className="formgrid">
-              {(Object.keys(roleName) as Role[]).map((r) => (
-                <label key={r} className="check">
+              <button type="submit" className="primary" disabled={busy}>
+                Подтвердить сброс доступа
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  showReset(false);
+                  setError("");
+                }}
+              >
+                Вернуться к правам
+              </button>
+            </form>
+          ) : (
+            <form
+              className="modalbody stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                save(
+                  "/settings/members",
+                  {
+                    login: f.get("login"),
+                    roles: f.getAll("roles"),
+                    limit: f.get("limit"),
+                    category: f.get("category"),
+                    enabled: f.has("enabled"),
+                    ...(!user.login ? { password: f.get("password") } : {}),
+                  },
+                  !user.login,
+                );
+              }}
+            >
+              {error && <p className="error">{error}</p>}
+              {user.enabled &&
+                user.login &&
+                user.roles.length === 1 &&
+                user.roles[0] === "connector" && (
+                  <div className="stack">
+                    {rotate && (
+                      <p className="warning">
+                        Прежний токен перестанет действовать. Обновите секрет в
+                        1С.
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        rotate ? issue(user.login) : confirmRotation(true)
+                      }
+                    >
+                      {rotate ? "Подтвердить замену" : "Выпустить токен 1С"}
+                    </button>
+                  </div>
+                )}
+              <label>
+                Логин
+                <input
+                  name="login"
+                  required
+                  defaultValue={user.login}
+                  readOnly={!!user.login}
+                />
+              </label>
+              {!user.login && (
+                <label>
+                  Пароль от 14 знаков
                   <input
-                    type="checkbox"
-                    name="roles"
-                    value={r}
-                    defaultChecked={user.roles.includes(r)}
+                    name="password"
+                    autoComplete="new-password"
+                    type="password"
+                    minLength={14}
+                    required
                   />
-                  {roleName[r]}
                 </label>
-              ))}
-            </div>
-            <label>
-              Лимит согласования, ₽
-              <input
-                type="number"
-                name="limit"
-                step=".01"
-                min={0}
-                defaultValue={user.max_amount}
-                required
-              />
-            </label>
-            <label>
-              Категория
-              <select name="category" defaultValue={user.category}>
-                <option value="fasteners">Крепёж</option>
-                <option value="none">Не разрешена</option>
-              </select>
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                name="enabled"
-                defaultChecked={user.enabled}
-              />
-              Вход разрешён
-            </label>
-            <button disabled={busy} className="primary">
-              Сохранить права
-            </button>
-          </form>
+              )}
+              {user.login && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    showReset(true);
+                    setError("");
+                  }}
+                >
+                  Сменить пароль и TOTP
+                </button>
+              )}
+              <small>
+                Для аналитика, поддержки и коннектора выберите ровно одну роль.
+              </small>
+              <div className="formgrid">
+                {(Object.keys(roleName) as Role[]).map((r) => (
+                  <label key={r} className="check">
+                    <input
+                      type="checkbox"
+                      name="roles"
+                      value={r}
+                      defaultChecked={user.roles.includes(r)}
+                    />
+                    {roleName[r]}
+                  </label>
+                ))}
+              </div>
+              <label>
+                Лимит согласования, ₽
+                <input
+                  type="number"
+                  name="limit"
+                  step=".01"
+                  min={0}
+                  defaultValue={user.max_amount}
+                  required
+                />
+              </label>
+              <label>
+                Категория
+                <select name="category" defaultValue={user.category}>
+                  <option value="fasteners">Крепёж</option>
+                  <option value="none">Не разрешена</option>
+                </select>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  name="enabled"
+                  defaultChecked={user.enabled}
+                />
+                Вход разрешён
+              </label>
+              <button disabled={busy} className="primary">
+                Сохранить права
+              </button>
+            </form>
+          )}
         </Modal>
       )}
       {token && (

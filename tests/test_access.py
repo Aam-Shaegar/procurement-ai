@@ -35,3 +35,43 @@ def test_access_and_revocation(db):
     access.logout(first)
     with pytest.raises(Failure):
         access.session(first)
+
+
+def test_audited_credentials_and_inactive_invite(db):
+    org = uuid4().hex
+    owner = Actor(org, "owner", frozenset({Role.OWNER}), mfa=True)
+    old = uuid4().hex
+    fresh = uuid4().hex
+    service = Access(db, Passwords(Fernet.generate_key().decode()))
+    service.provision(Organization(org, "Тест"), Warehouse("A", "Центр", "Отдел"), owner, old)
+    buyer = replace(owner, user="buyer", roles=frozenset({Role.BUYER}))
+    original = service.invite(owner, buyer, old, enabled=False)
+    with pytest.raises(Failure):
+        service.login(org, "buyer", old, pyotp.TOTP(original).now(), "local")
+    with pytest.raises(Failure):
+        service.rotate(owner, "owner", fresh)
+    with pytest.raises(Failure):
+        service.rotate(buyer, "owner", fresh)
+    service.update(owner, buyer, True)
+    session = service.login(org, "buyer", old, pyotp.TOTP(original).now(), "local")
+    previous = service.session(session)
+    seed = service.rotate(owner, "buyer", fresh)
+    assert seed != original
+    with pytest.raises(Failure):
+        service.session(session)
+    with pytest.raises(Failure):
+        service.login(org, "buyer", old, pyotp.TOTP(seed).now(), "local")
+    with pytest.raises(Failure, match="Права изменились"), db.transaction(org) as store:
+        store.check_actor(previous)
+    active = service.login(org, "buyer", fresh, pyotp.TOTP(seed).now(), "local")
+    assert service.session(active).epoch > previous.epoch
+    with db.transaction(org) as store:
+        audit = store.one("SELECT actor,subject,details FROM events WHERE kind='credentials_rotated'")
+        assert audit == {"actor": "owner", "subject": "buyer", "details": {}}
+    with pytest.raises(Failure, match="код организации"):
+        service.provision(
+            Organization("цех", "Тест"),
+            Warehouse("A", "Центр", "Отдел"),
+            replace(owner, org="цех"),
+            old,
+        )

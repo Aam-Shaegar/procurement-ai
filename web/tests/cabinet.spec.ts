@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 async function login(page: Page, name: string, queue = true) {
@@ -213,6 +214,23 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(
     admin.getByRole("heading", { name: "Доступ коннектора" }),
   ).toBeVisible();
+  await admin
+    .getByRole("dialog")
+    .getByRole("button", { name: "Закрыть", exact: true })
+    .last()
+    .click();
+  await admin.getByRole("button", { name: /buyer/ }).click();
+  await admin.getByRole("button", { name: "Сменить пароль и TOTP" }).click();
+  await admin
+    .getByLabel("Новый пароль от 14 знаков")
+    .fill(randomBytes(24).toString("base64url"));
+  await admin
+    .getByRole("button", { name: "Подтвердить сброс доступа" })
+    .click();
+  await expect(
+    admin.getByRole("heading", { name: "Подключение TOTP" }),
+  ).toBeVisible();
+  expect((await buyer.request.get("/v1/me")).status()).toBe(401);
   await admin.close();
   expect(failures).toEqual([]);
   await buyer.close();

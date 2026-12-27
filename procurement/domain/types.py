@@ -61,6 +61,7 @@ class Actor:
     limit: Decimal = Decimal(0)
     category: str = "fasteners"
     mfa: bool = False
+    epoch: int = 1
 
     def check_roles(self) -> None:
         if len(self.roles) > 1 and self.roles.intersection(

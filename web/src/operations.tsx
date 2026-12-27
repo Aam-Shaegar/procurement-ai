@@ -27,6 +27,7 @@ const labels: Record<string, string> = {
   limit: "Использовано 90% лимита",
   contract: "Изменились условия тарифа",
   connector_rotated: "Токен обмена перевыпущен",
+  credentials_rotated: "Сменены пароль и TOTP",
   rights: "Изменены права доступа",
 };
 export function Notifications({

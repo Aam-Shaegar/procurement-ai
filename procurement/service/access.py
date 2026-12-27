@@ -15,7 +15,10 @@ class Credentials(Protocol):
 
 class AccessStore(Protocol):
     def bootstrap(self, organization: Organization, warehouse: Warehouse) -> None: ...
-    def add_member(self, member: Actor, password_hash: str, encrypted: str, by: str) -> None: ...
+    def add_member(
+        self, member: Actor, password_hash: str, encrypted: str, by: str, enabled: bool = True
+    ) -> None: ...
+    def rotate_credentials(self, login: str, password_hash: str, encrypted: str, by: str) -> None: ...
     def credentials(self, login: str) -> dict | None: ...
     def start_session(self, login: str, digest: str, counter: int, epoch: int) -> None: ...
     def resolve(self, digest: str) -> Actor: ...
@@ -38,7 +41,7 @@ def digest(value: str) -> str:
 
 def split(token: str) -> tuple[str, str]:
     org, sep, value = token.partition(".")
-    if not sep or len(value) != 43 or not re.fullmatch(r"[\w-]{1,64}", org):
+    if not sep or len(value) != 43 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", org):
         raise Failure("Войдите в кабинет", 401)
     return org, digest(value)
 
@@ -55,8 +58,8 @@ class Access:
         if (
             owner.org != organization.id
             or Role.OWNER not in owner.roles
-            or not re.fullmatch(r"[\w-]{1,64}", owner.org)
-            or len(password) < 14
+            or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", owner.org)
+            or not 14 <= len(password) <= 256
         ):
             raise Failure("Проверьте код организации, роль и длину пароля")
         hashed, encrypted, seed = self.passwords.issue(password)
@@ -65,15 +68,25 @@ class Access:
             store.add_member(owner, hashed, encrypted, owner.user)
         return seed
 
-    def invite(self, owner: Actor, member: Actor, password: str) -> str:
+    def invite(self, owner: Actor, member: Actor, password: str, enabled: bool = True) -> str:
         owner.require(Role.OWNER, privileged=True)
         member.check_roles()
-        if member.org != owner.org or not member.roles or len(password) < 14:
+        if member.org != owner.org or not member.roles or not 14 <= len(password) <= 256:
             raise Failure("Пароль от 14 знаков, нужны организация и роли")
         hashed, encrypted, seed = self.passwords.issue(password)
         with self.database.transaction(owner.org) as store:
             store.check_actor(owner)
-            store.add_member(member, hashed, encrypted, owner.user)
+            store.add_member(member, hashed, encrypted, owner.user, enabled)
+        return seed
+
+    def rotate(self, owner: Actor, login: str, password: str) -> str:
+        owner.require(Role.OWNER, privileged=True)
+        if login == owner.user or not 14 <= len(password) <= 256:
+            raise Failure("Укажите другого участника и новый пароль от 14 до 256 знаков", 403)
+        hashed, encrypted, seed = self.passwords.issue(password)
+        with self.database.transaction(owner.org) as store:
+            store.check_actor(owner)
+            store.rotate_credentials(login, hashed, encrypted, owner.user)
         return seed
 
     def update(self, actor: Actor, member: Actor, enabled: bool) -> None:

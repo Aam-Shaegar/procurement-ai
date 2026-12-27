@@ -31,7 +31,7 @@ Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 
 
 class Login(Input):
-    org: Annotated[str, Field(pattern=r"^[\w-]{1,64}$")]
+    org: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     login: Key
     password: SecretStr = Field(max_length=256)
     otp: str = Field(pattern=r"^\d{6}$")
@@ -48,8 +48,12 @@ class Member(Input):
         return Actor(org, self.login, self.roles, self.limit, self.category)
 
 
-class Invite(Member):
+class NewPassword(Input):
     password: SecretStr = Field(min_length=14, max_length=256)
+
+
+class Invite(Member, NewPassword):
+    pass
 
 
 class Rules(Input):
@@ -234,7 +238,14 @@ def router(services: Services, secure: bool) -> APIRouter:
 
     @api.post("/settings/members")
     def invite(data: Invite, actor: Signed):
-        seed = services.access.invite(actor, data.member(actor.org), data.password.get_secret_value())
+        seed = services.access.invite(
+            actor, data.member(actor.org), data.password.get_secret_value(), data.enabled
+        )
+        return response({"totp_seed": seed}, 201)
+
+    @api.post("/settings/members/{login}/credentials")
+    def rotate(login: Key, data: NewPassword, actor: Signed):
+        seed = services.access.rotate(actor, login, data.password.get_secret_value())
         return response({"totp_seed": seed}, 201)
 
     @api.put("/settings/members")
