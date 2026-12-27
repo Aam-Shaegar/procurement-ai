@@ -25,6 +25,7 @@
 !scripts/code.py
 !scripts/probe.py
 !scripts/monitor.py
+!scripts/observations.py
 !scripts/contract.py
 !scripts/bootstrap.py
 !scripts/storage.py

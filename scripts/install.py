@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 import tempfile
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from scripts.install_config import (
@@ -20,6 +22,7 @@ from scripts.install_config import (
     tls_files,
 )
 from scripts.install_engine import Installation, certificates, prepare_images
+from scripts.install_observe import probe, report
 from scripts.install_recovery import archive, resume
 from scripts.install_upkeep import renew, upgrade
 
@@ -71,6 +74,17 @@ def image_option(parser):
     )
 
 
+def rate(value: str):
+    try:
+        return Decimal(value)
+    except InvalidOperation as error:
+        raise argparse.ArgumentTypeError("Нужна цена за ГиБ с точкой") from error
+
+
+def timestamp(value: str):
+    return datetime.fromisoformat(value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else ""))
+
+
 def arguments():
     parser = argparse.ArgumentParser(description="Procurement AI для одной компании")
     parser.add_argument(
@@ -89,6 +103,15 @@ def arguments():
     commands.add_parser("stop", help="Остановить, сохранив данные и настройки")
     commands.add_parser("status", help="Состояние компонентов и адрес кабинета")
     commands.add_parser("check", help="Проверить сервисы, HTTPS, базу и хранилище")
+    monitor = commands.add_parser("monitor", help="Снять показатели системы и проверить пороги")
+    monitor.add_argument("--ledger", type=Path, help="Закрытый журнал JSONL")
+    monitor.add_argument(
+        "--durable-through", type=timestamp, help="Подтверждённая точка восстановления с часовым поясом"
+    )
+    monitor.add_argument("--rub-per-gib", type=rate, help="Стоимость хранения ГиБ за месяц в рублях")
+    monthly = commands.add_parser("month", help="Оценить доступность по журналу проб")
+    monthly.add_argument("period", help="Месяц UTC в формате ГГГГ-ММ")
+    monthly.add_argument("ledger", type=Path)
     commands.add_parser("invite", help="Показать одноразовый код первого владельца на 30 минут")
     reset = commands.add_parser(
         "recover-owner",
@@ -119,6 +142,9 @@ def arguments():
 
 def run(args):
     os.umask(0o077)
+    if args.action == "month":
+        report(args.ledger, args.period)
+        return
     path = location(args.home)
     if args.action == "init":
         create(path, args, recovery_keys(args.org, args.login, args.zone))
@@ -126,6 +152,10 @@ def run(args):
         private(location(args.folder))
         create(path, args, load_keys(args.keyring), restore=True)
     private(path)
+    if args.action == "monitor":
+        app = Installation(path, json.loads((path / "instance.json").read_text()))
+        probe(app, args.ledger, args.rub_per_gib, args.durable_through)
+        return
     with (path / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         app = Installation(path, json.loads((path / "instance.json").read_text()))

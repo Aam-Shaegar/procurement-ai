@@ -10,6 +10,48 @@ from procurement.repository.migrate import migrate
 from procurement.runtime import database_url, secure
 from scripts.storage import storage
 
+METRICS = {
+    "organizations": "enabled",
+    "jobs": "state,kind,processed,errors,created,updated,lease",
+    "outbox": "sent",
+    "drafts": "state",
+    "receipts": "created",
+    "access_windows": "minute_slot,subject",
+    "events": "kind,recorded,details",
+    "files": "length",
+}
+
+
+def login_role(conn, name: str, password: str, required: bool):
+    row = conn.execute(
+        """SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolcanlogin,
+        EXISTS(SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid)
+        FROM pg_roles WHERE rolname=%s""",
+        (name,),
+    ).fetchone()
+    if row is None:
+        if required:
+            raise ValueError("Отсутствует роль действующей установки")
+        conn.execute(
+            sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD {}").format(
+                sql.Identifier(name), sql.Literal(password)
+            )
+        )
+    elif row != (False, False, False, False, False, True, False):
+        raise ValueError("Проверьте полномочия роли " + name)
+
+
+def grant_metrics(conn):
+    conn.execute("ALTER ROLE procurement_monitor SET default_transaction_read_only TO on")
+    conn.execute("GRANT USAGE ON SCHEMA public TO procurement_monitor")
+    for table, names in METRICS.items():
+        fields = sql.SQL(",").join(sql.Identifier(name) for name in names.split(","))
+        conn.execute(
+            sql.SQL("GRANT SELECT ({}) ON {} TO procurement_monitor").format(
+                fields, sql.Identifier(table)
+            )
+        )
+
 
 def provision(empty: bool, existing: bool) -> None:
     if not secure():
@@ -29,24 +71,15 @@ def provision(empty: bool, existing: bool) -> None:
         conn.execute("SELECT pg_advisory_xact_lock(792501)")
         if existing and not conn.execute("SELECT to_regclass('public.migrations')").fetchone()[0]:
             raise ValueError("Отсутствует ожидаемая база. Восстановите согласованную копию")
-        row = conn.execute(
-            "SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolcanlogin FROM pg_roles WHERE rolname='procurement_app'"
-        ).fetchone()
-        if row is None:
-            if existing:
-                raise ValueError("Отсутствует роль действующей установки")
-            conn.execute(
-                sql.SQL("CREATE ROLE procurement_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD {}").format(
-                    sql.Literal(os.environ["APP_PASSWORD"])
-                )
-            )
-        elif row != (False, False, False, False, False, True):
-            raise ValueError("Проверьте полномочия роли приложения")
+        login_role(conn, "procurement_app", os.environ["APP_PASSWORD"], existing)
+        login_role(conn, "procurement_monitor", os.environ["MONITOR_PASSWORD"], False)
     with psycopg.connect(database_url(os.environ["DATABASE_URL"]), connect_timeout=5) as conn:
         if conn.info.user != "procurement_app":
             raise ValueError("Ожидалась прикладная роль")
     if not empty:
         print("Применено миграций", len(migrate(url)))
+        with psycopg.connect(url, connect_timeout=5) as conn:
+            grant_metrics(conn)
     storage(existing=existing)
     print("База и хранилище компании готовы")
 

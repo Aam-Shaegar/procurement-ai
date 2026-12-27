@@ -212,33 +212,37 @@ class Installation:
         if config["phase"] == "ready":
             print("Если компания ещё не активирована, выполните invite в закрытом терминале")
 
-    def health(self):
+    def probe_site(self) -> tuple[int, bool, int]:
         state = self.state
         address = "127.0.0.1" if state["listen"] == "0.0.0.0" else state["listen"]
         ca = self.path / "site-ca"
         context = ssl.create_default_context(cafile=ca if ca.stat().st_size else None)
         host = state["host"]
+        with (
+            socket.create_connection((address, state["port"]), timeout=2) as conn,
+            context.wrap_socket(conn, server_hostname=host) as stream,
+        ):
+            expiration = ssl.cert_time_to_seconds(stream.getpeercert()["notAfter"])
+            days = int((expiration - time.time()) / 86400)
+            stream.settimeout(5)
+            stream.sendall(
+                f"GET /ready HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
+            )
+            response = http.client.HTTPResponse(stream)
+            response.begin()
+            ready = response.status == 200 and json.loads(response.read(1024)) == {"status": "ok"}
+            return response.status, ready, days
+
+    def health(self):
         for attempt in range(10):
             try:
-                with (
-                    socket.create_connection((address, state["port"]), timeout=5) as conn,
-                    context.wrap_socket(conn, server_hostname=host) as stream,
-                ):
-                    stream.sendall(
-                        f"GET /ready HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode(
-                            "ascii"
-                        )
-                    )
-                    response = http.client.HTTPResponse(stream)
-                    response.begin()
-                    if response.status == 200 and json.loads(response.read(1024)) == {"status": "ok"}:
-                        expiration = ssl.cert_time_to_seconds(stream.getpeercert()["notAfter"])
-                        days = int((expiration - time.time()) / 86400)
-                        print("Проверены HTTPS и готовность API · дней до истечения сертификата", days)
-                        if days < 30:
-                            print("Запланируйте замену сертификата командой renew")
-                        return
+                _, ok, days = self.probe_site()
+                if not ok:
                     raise ConnectionError("Кабинет пока не готов")
+                print("Проверены HTTPS и готовность API · дней до истечения сертификата", days)
+                if days < 30:
+                    print("Запланируйте замену сертификата командой renew")
+                return
             except ssl.SSLCertVerificationError:
                 raise
             except NETWORK_ERRORS:
@@ -246,22 +250,24 @@ class Installation:
                     raise
                 time.sleep(1)
 
-    def check(self):
-        lines = (
-            self.compose("ps", "--status", "running", "--services", capture=True).decode().splitlines()
-        )
-        missing = {"db", "objects", "files", "api", "worker", "web"} - set(lines)
-        if missing:
-            raise ValueError("Не запущены сервисы " + ", ".join(sorted(missing)))
+    def service_issues(self) -> tuple[list[str], list[str]]:
+        required = {"db", "objects", "files", "api", "worker", "web"}
         status = self.compose("ps", "--format", "json", capture=True).decode().strip()
         services = (
             json.loads(status)
             if status.startswith("[")
             else [json.loads(row) for row in status.splitlines()]
         )
+        running = {row["Service"] for row in services if row["State"] == "running"}
         faults = [row["Service"] for row in services if row.get("Health") in ("starting", "unhealthy")]
+        return sorted(required - running), sorted(faults)
+
+    def check(self):
+        missing, faults = self.service_issues()
+        if missing:
+            raise ValueError("Не запущены сервисы " + ", ".join(missing))
         if faults:
-            raise ValueError("Не прошли проверку готовности " + ", ".join(sorted(faults)))
+            raise ValueError("Не прошли проверку готовности " + ", ".join(faults))
         self.health()
         self.task("check")
 

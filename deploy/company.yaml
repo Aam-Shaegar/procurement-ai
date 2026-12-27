@@ -90,6 +90,15 @@ services:
       - source: probe
         target: runtime
       - files-ca
+  monitor:
+    <<: *command
+    network_mode: none
+    networks: []
+    command: [monitor]
+    secrets:
+      - source: monitor
+        target: runtime
+      - files-cert
   recovery:
     <<: *command
     image: ${PA_MAINTENANCE:?maintenance}
@@ -167,6 +176,8 @@ secrets:
     file: "${PA_PATH:?path}/worker"
   probe:
     file: "${PA_PATH:?path}/probe"
+  monitor:
+    file: "${PA_PATH:?path}/monitor"
   provision:
     file: "${PA_PATH:?path}/provision"
   onboard:

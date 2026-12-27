@@ -116,6 +116,16 @@ def networks(block: str | None) -> dict:
     }
 
 
+def operation_keys(folder: Path, db: str):
+    profile = json.loads((folder / "provision").read_text())
+    if "MONITOR_PASSWORD" not in profile:
+        profile["MONITOR_PASSWORD"] = secrets.token_urlsafe(32)
+        save(folder, "provision", profile)
+    socket = f"host=/var/run/postgresql dbname={db}"
+    monitor = f"{socket} user=procurement_monitor password={profile['MONITOR_PASSWORD']}"
+    save(folder, "monitor", {"MONITOR_DSN": monitor})
+
+
 def credentials(folder: Path, keys: dict, restore: bool) -> dict:
     uid = secrets.token_hex(8)
     db = "pa_" + uid + ("_restore" if restore else "")
@@ -171,6 +181,7 @@ def credentials(folder: Path, keys: dict, restore: bool) -> dict:
             "SETUP_SECRET": master["secretKey"],
         },
     )
+    operation_keys(folder, db)
     save(folder, "onboard", core)
     save(folder, "api", {**common, "MFA_KEY": keys["mfa"]})
     save(folder, "worker", {**common, "WORKER_ORGS": keys["org"]})

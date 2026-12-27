@@ -40,7 +40,7 @@ COPY --chmod=u=rwX,go=rX procurement/domain/ procurement/domain/
 COPY --chmod=u=rwX,go=rX procurement/repository/ procurement/repository/
 COPY --chmod=u=rwX,go=rX procurement/ml/__init__.py procurement/ml/ranker.py procurement/ml/
 COPY --chmod=u=rwX,go=rX migrations/ migrations/
-COPY --chmod=u=rwX,go=rX scripts/__init__.py scripts/start.py scripts/probe.py scripts/monitor.py scripts/contract.py scripts/
+COPY --chmod=u=rwX,go=rX scripts/__init__.py scripts/start.py scripts/probe.py scripts/monitor.py scripts/observations.py scripts/contract.py scripts/
 USER 10001:10001
 ENTRYPOINT ["/app/.venv/bin/python","-m","scripts.start"]
 CMD ["api"]

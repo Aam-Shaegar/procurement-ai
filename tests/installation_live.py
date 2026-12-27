@@ -39,7 +39,14 @@ def client(path: Path):
 def install(folder: Path, *args, fail=False):
     package = Path(os.environ.get("TEST_KIT", ROOT)).resolve()
     proc = subprocess.run(
-        [sys.executable, "-m", "scripts.install", "--home", str(folder), *args],
+        [
+            os.environ.get("TEST_INSTALL_PYTHON", sys.executable),
+            "-m",
+            "scripts.install",
+            "--home",
+            str(folder),
+            *args,
+        ],
         cwd=package,
         capture_output=True,
         timeout=420,
@@ -62,9 +69,14 @@ def test_lifecycle(tmp_path):
     copy = tmp_path / "copy"
     archive = tmp_path / "archive"
     marker = tmp_path / "list.json"
+    ledger = tmp_path / "probes.jsonl"
     try:
         install(source, "init", "--org", org, "--local-images", "--port", available())
         install(source, "check")
+        status = json.loads(install(source, "monitor"))
+        assert status["ready"] and status["company"] == "pending" and not status["alerts"]
+        assert status["site_certificate_days"] > 350 and status["files_certificate_days"] > 350
+        assert status["recovery"] == "unknown"
         text = install(source, "invite")
         code = re.search(org + r"[.][A-Za-z0-9_-]{43}", text)[0]
         password = uuid4().hex
@@ -115,7 +127,23 @@ def test_lifecycle(tmp_path):
                 == 201
             )
             install(source, "invite", fail=True)
+            active = json.loads(install(source, "monitor", "--ledger", ledger, "--rub-per-gib", "10"))
+            assert active["company"] == "active" and not active["alerts"]
+            assert active["metrics"]["object_bytes"] == len((ROOT / "examples/demand.csv").read_bytes())
+            assert active["storage_rub_month"] == "0.00"
+            assert all(
+                value not in ledger.read_text()
+                for value in (org, password, code, seed["seed"], "TEST-1", upload["digest"])
+            )
             install(source, "stop")
+            offline = json.loads(install(source, "monitor", "--ledger", ledger, fail=True))
+            assert (
+                not offline["ready"]
+                and "unavailable" in offline["alerts"]
+                and "worker" in offline["missing"]
+            )
+            report = json.loads(install(source, "month", offline["at"][:7], ledger, fail=True))
+            assert report["unavailable"] == 1 and report["target_met"] is None
             install(source, "start")
             assert owner.get("/v1/requests").raise_for_status().json()[0]["id"] == "TEST-1"
             install(source, "backup", archive)
@@ -149,6 +177,9 @@ def test_lifecycle(tmp_path):
             counter = int(time.time()) // 30
             install(copy, "resume", "--ticket", "sample-123", "--records", marker)
             install(copy, "check")
+            recovered = json.loads(install(copy, "monitor"))
+            assert recovered["company"] == "active" and recovered["scope"] != active["scope"]
+            assert recovered["metrics"]["object_bytes"] == active["metrics"]["object_bytes"]
             with client(copy) as restored:
                 restored.cookies.update(owner.cookies)
                 assert restored.get("/v1/me").status_code == 401

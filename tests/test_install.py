@@ -17,6 +17,7 @@ from scripts.install_config import (
     load_keys,
     location,
     networks,
+    operation_keys,
     private,
     recovery_keys,
     tls_files,
@@ -61,13 +62,15 @@ def test_same_database_and_objects_as_ci_without_demo_data():
         assert services[component]["cap_drop"] == ["ALL"]
         assert services[component]["read_only"] and services[component]["healthcheck"]
     assert not set(("bootstrap", "login", "inference", "training")) & services.keys()
-    for name in ("provision", "onboard", "check", "recovery", "resume"):
+    for name in ("provision", "onboard", "check", "recovery", "resume", "monitor"):
         assert services[name]["profiles"] == ["maintenance"]
         assert services[name]["logging"]["driver"] == "none"
+    assert services["monitor"]["network_mode"] == "none"
+    assert services["monitor"]["secrets"] == [{"source": "monitor", "target": "runtime"}, "files-cert"]
 
 
 def test_installer_cli_supports_python_310():
-    for path in (ROOT / "scripts").glob("install*.py"):
+    for path in [*(ROOT / "scripts").glob("install*.py"), ROOT / "scripts/observations.py"]:
         if path.name != "installation_tls.py":
             ast.parse(path.read_text(), feature_version=(3, 10))
 
@@ -78,13 +81,18 @@ def test_distinct_credential_sets_and_keyring(tmp_path):
     assert instance["org"] == "factory" and instance["phase"] == "new"
     assert load_keys(tmp_path / "keyring.json") == keys
     configs = {}
-    for name in ("provision", "probe", "onboard", "api", "worker", "resume", "recovery"):
+    for name in ("provision", "probe", "onboard", "api", "worker", "resume", "recovery", "monitor"):
         path = tmp_path / name
         config = json.loads(path.read_text())
         assert not config.keys() - ALLOWED[name]
         assert stat.S_IMODE(path.stat().st_mode) == 0o444
         configs[name] = config
     assert "RESTORE_DSN" not in configs["recovery"]
+    assert set(configs["monitor"]) == {"MONITOR_DSN"}
+    assert configs["provision"]["APP_PASSWORD"] != configs["provision"]["MONITOR_PASSWORD"]
+    assert configs["provision"]["MONITOR_PASSWORD"] in configs["monitor"]["MONITOR_DSN"]
+    operation_keys(tmp_path, instance["db"])
+    assert json.loads((tmp_path / "monitor").read_text()) == configs["monitor"]
     assert configs["worker"]["WORKER_ORGS"] == "factory"
     assert "ML_URL" not in configs["api"]
     assert {k for k, v in configs.items() if keys["mfa"] in v.values()} == {"api"}

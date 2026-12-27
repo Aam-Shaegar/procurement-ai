@@ -1,7 +1,7 @@
 import tempfile
 from pathlib import Path
 
-from scripts.install_config import BASE_IMAGES, RELEASE, ROOT, binding, save, tls_files
+from scripts.install_config import BASE_IMAGES, RELEASE, ROOT, binding, operation_keys, save, tls_files
 from scripts.install_engine import Installation, certificates, prepare_images
 from scripts.install_recovery import archive
 
@@ -29,6 +29,7 @@ def upgrade(app: Installation, backup: Path, local: bool):
     except Exception:
         app.compose("start", "api", "worker", "web")
         raise
+    operation_keys(app.path, app.state["db"])
     for name in ("company.yaml", "files.conf"):
         save(app.path, name, (ROOT / "deploy" / name).read_text())
     app.record(phase="updating", release=RELEASE, images=images, storage_images=BASE_IMAGES)
