@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from procurement.domain.prices import Price
 from procurement.domain.rules import judge
 from procurement.domain.types import RULES, Actor, Line, Offer, Pair, Phase, Verdict
 from procurement.repository.base import body
@@ -28,6 +29,27 @@ class ReviewRepository(ImportRepository):
                 codes,
             )
         ]
+
+    def history_prices(self, request_id: str, warehouse: str, line: Line) -> dict[int, list[Price]]:
+        rows = self.db.execute(
+            """WITH ranked AS (
+         SELECT (o.body->>'pack')::int pack, e.request_id,a.reference, r.goods/r.units amount,
+         row_number() OVER(PARTITION BY o.body->>'pack' ORDER BY r.arrived DESC,a.id DESC) position
+         FROM arrivals r JOIN acceptances a ON a.id=r.acceptance
+         JOIN drafts d ON d.id=a.draft JOIN exports e ON e.id=d.export_id
+         JOIN requests q ON q.id=e.request_id JOIN offers o ON o.id=r.offer
+         WHERE e.request_id<>%s AND q.phase='received' AND o.body->'spec'=%s AND o.body->>'warehouse'=%s
+         AND r.units>0 AND r.units*2>=%s AND r.units<=%s*2 AND r.arrived BETWEEN current_date-365 AND current_date
+         AND NOT EXISTS(SELECT 1 FROM acceptances newer WHERE newer.draft=a.draft AND newer.version>a.version))
+         SELECT * FROM ranked WHERE position<=30 ORDER BY pack,position""",
+            (request_id, body(line.spec), warehouse, line.quantity, line.quantity),
+        ).fetchall()
+        prices: dict[int, list[Price]] = {}
+        for row in rows:
+            prices.setdefault(row["pack"], []).append(
+                Price(row["request_id"] + " · " + row["reference"], row["amount"])
+            )
+        return prices
 
     def evidence(self, request_id: str, code: str, ids: list[str]) -> dict:
         rows = self.db.execute(

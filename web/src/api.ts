@@ -111,6 +111,15 @@ export type Match = {
       file: string;
     }[];
     history: Review[];
+    prices: Record<
+      string,
+      {
+        status: "review" | "typical" | "insufficient";
+        count: number;
+        median?: string;
+        sources?: string[];
+      }
+    >;
     rules: string;
   };
 };

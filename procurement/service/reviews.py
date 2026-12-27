@@ -3,6 +3,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
+from procurement.domain.prices import Price, compare
 from procurement.domain.rules import judge
 from procurement.domain.types import Actor, Failure, Line, Offer, Pair, Phase, Role, Verdict
 from procurement.service.ports import PairRanker, RequestRepository, Snapshot
@@ -24,6 +25,7 @@ class Reviews(RequestRepository, Protocol):
     def prediction(
         self, actor: Actor, request_id: str, revision: int, code: str, model: str, scores: dict
     ) -> None: ...
+    def history_prices(self, request_id: str, warehouse: str, line: Line) -> dict[int, list[Price]]: ...
     def evidence(self, request_id: str, code: str, ids: list[str]) -> dict: ...
 
 
@@ -48,6 +50,12 @@ class ReviewService:
             pairs = store.line_pairs(snapshot, [code])
             selected = sorted(pairs, key=lambda p: -self.relevance(line, p.offer))[:100]
             evidence = store.evidence(request_id, code, [p.offer.id for p in selected])
+            history = store.history_prices(request_id, snapshot.revision.warehouse, line)
+        evidence["prices"] = {
+            p.offer.id: compare(p.offer.cost(1).amount / p.offer.pack, history.get(p.offer.pack, []))
+            for p in selected
+            if p.offer.price and p.offer.price.currency == "RUB" and p.offer.spec == line.spec
+        }
         model, scores = self.ranker.score(line, [p.offer for p in selected])
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)

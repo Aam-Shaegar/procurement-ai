@@ -20,7 +20,7 @@ from procurement.adapters.solver import IntegerCart
 from procurement.adapters.spreadsheet import WorkbookExport
 from procurement.domain.types import Failure
 from procurement.repository.base import Database
-from procurement.repository.operations import OperationsRepository
+from procurement.repository.settlement import SettlementRepository
 from procurement.service.access import Access
 from procurement.service.approval import ApproveScenario
 from procurement.service.cabinet import Cabinet
@@ -31,6 +31,7 @@ from procurement.service.imports import Imports
 from procurement.service.operations import Operations
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import ReviewService
+from procurement.service.settlement import Settlement
 from procurement.transport.api import Services, router
 
 
@@ -46,12 +47,13 @@ def assemble(database, objects, ranker, secret: str) -> Services:
         ApproveScenario(database),
         Exchange(database, WorkbookExport()),
         Operations(database),
+        Settlement(database),
         lambda: datetime.now(zone).date(),
     )
 
 
 def dependencies():
-    return Database(os.environ["DATABASE_URL"], OperationsRepository), S3(
+    return Database(os.environ["DATABASE_URL"], SettlementRepository), S3(
         os.environ["S3_ENDPOINT"], os.environ["S3_BUCKET"]
     )
 

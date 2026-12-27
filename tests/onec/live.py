@@ -19,9 +19,9 @@ from fastapi import Response
 from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build
 from tests.onec.metadata import create
-from tests.test_cart_pipeline import calculated
 from tests.test_domain import TODAY
 from tests.test_exchange import accounts, split_purchase
+from tests.test_settlement import approved_baseline
 
 
 def certificate(directory):
@@ -123,10 +123,10 @@ def platform(root):
     designer("/UpdateDBCfg", "-Extension", "ProcurementAI")
     designer("/CheckConfig", "-Server", "-ExtendedModulesCheck", "-ThinClient")
 
-    def start(org, token, port, all_suppliers=True):
+    def start(org, token, port, all_suppliers=True, receipt=""):
         settings = root / "input"
         output = root / "input.out"
-        settings.write_text(f"{port}\n{token}\n{org}\n{'yes' if all_suppliers else 'no'}\n")
+        settings.write_text(f"{port}\n{token}\n{org}\n{'yes' if all_suppliers else 'no'}\n{receipt}\n")
         output.unlink(missing_ok=True)
         run("ENTERPRISE", "/F", base, "/C", settings)
         assert output.is_file(), (root / "status.log").read_text("utf-8-sig")
@@ -143,7 +143,7 @@ def platform(root):
 
 
 def test_platform_pr08(db, tenant, imports):
-    buyer, _, version = calculated(db, tenant, imports)
+    buyer, _, version = approved_baseline(db, tenant, imports)
     owner, _ = accounts(db, buyer.org)
     services = assemble(db, imports.objects, RemoteRanker("", ""), Fernet.generate_key().decode())
     exchange = services.exchange
@@ -175,7 +175,11 @@ def test_platform_pr08(db, tenant, imports):
             assert second == "OK" and rows == after, (second, after)
             (item,) = exchange.status(buyer, "17")
             assert item["state"] == "received" and item["number"] == first[1]
-            print("S8 · 503 →", second, first[1], first[3:])
+            accepted, unchanged = launch(buyer.org, token, port, receipt=original["id"])
+            assert accepted == "OK" and unchanged == rows, accepted
+            comparison = services.settlement.view(buyer, "17")
+            assert comparison["totals"]["savings"] == 800 and len(comparison["history"]) == 1
+            print("S8 · 503 →", second, first[1], first[3:], "F1 × 2 →", comparison["totals"])
             from tests.conftest import setup_tenant
 
             accountant, _, v = split_purchase(db, setup_tenant(db), imports)

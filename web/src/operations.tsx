@@ -22,6 +22,7 @@ const labels: Record<string, string> = {
   job_failed: "Ошибка обработки",
   receipt: "Ответ по заказу",
   sent: "Передача завершена",
+  arrival: "Внесены данные поставки",
   received: "Приёмка сверена",
   limit: "Использовано 90% лимита",
   contract: "Изменились условия тарифа",
@@ -77,7 +78,7 @@ export function Notifications({
     <>
       <button
         aria-label={"Уведомления · " + (data?.unread || 0)}
-        className="notice icon"
+        className="bell icon"
         onClick={() => {
           set(undefined);
           show(true);

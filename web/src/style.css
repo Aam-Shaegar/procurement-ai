@@ -210,10 +210,10 @@ b {
   font-weight: 620;
 }
 small,
-.notice {
+.bell {
   position: relative;
 }
-.notice span {
+.bell span {
   position: absolute;
   right: -4px;
   top: -3px;

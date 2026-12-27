@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Attachments, Transfer } from "./exchange";
+import { Reconciliation } from "./settlement";
 import {
   ArrowRight,
   Calculator,
@@ -558,6 +559,7 @@ export function Approval({ ctx }: { ctx: Context }) {
         )}
       </section>
       <Transfer ctx={ctx} />
+      <Reconciliation ctx={ctx} />
       <Attachments work={work} />
       <section className="card panel">
         <h2>Изменения версий</h2>

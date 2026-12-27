@@ -11,6 +11,7 @@ from pydantic import Field, SecretStr
 from pydantic_core import to_jsonable_python
 
 from procurement.domain.imports import ImportCommand, Layout, Terms
+from procurement.domain.settlement import Acceptance, Arrival
 from procurement.domain.types import Actor, Money, Receipt, Revision, Role, Warehouse
 from procurement.service.access import Access
 from procurement.service.cabinet import Cabinet
@@ -21,6 +22,7 @@ from procurement.service.operations import Operations
 from procurement.service.ports import Approve
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import Review, ReviewService
+from procurement.service.settlement import Settlement
 from procurement.transport.commands import ApprovalInput, CalculateInput, Input, Key, Note, Version
 
 COOKIE = "procurement_session"
@@ -88,6 +90,34 @@ class Choices(Version):
     choices: list[Review] = Field(min_length=1, max_length=100)
 
 
+class ArrivalInput(Input):
+    code: Short
+    offer: Key
+    units: int = Field(strict=True, ge=0, le=100_000_000)
+    goods: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    delivery: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    arrived: date
+
+
+class AcceptanceInput(Input):
+    key: Key
+    draft: Key
+    reference: Short
+    previous: int = Field(strict=True, ge=0)
+    rows: list[ArrivalInput] = Field(min_length=1, max_length=50000)
+    note: str = Field("", max_length=1000)
+
+    def command(self) -> Acceptance:
+        return Acceptance(
+            self.key,
+            self.draft,
+            self.reference,
+            self.previous,
+            tuple(Arrival(**r.model_dump()) for r in self.rows),
+            self.note,
+        )
+
+
 class FileReceipt(Input):
     key: Key
     number: str = Field(min_length=1, max_length=80)
@@ -122,6 +152,7 @@ class Services:
     approval: Approve
     exchange: Exchange
     operations: Operations
+    settlement: Settlement
     today: Callable[[], date]
 
 
@@ -168,6 +199,18 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.get("/me")
     def profile(actor: Signed):
         return response(services.cabinet.profile(actor))
+
+    @api.get("/analytics")
+    def analytics(actor: Signed):
+        return response(services.settlement.analytics(actor))
+
+    @api.get("/acceptances")
+    def report_arrivals(actor: Signed, request_id: Key):
+        return response({**services.settlement.view(actor, request_id), "today": services.today()})
+
+    @api.post("/acceptances")
+    def record_arrival(data: AcceptanceInput, actor: Signed):
+        return response(services.settlement.record(actor, data.command(), services.today()))
 
     @api.get("/billing")
     def billing(actor: Signed):
@@ -374,6 +417,15 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.get("/connector/drafts")
     def pending(actor: Bridge):
         return response(services.exchange.pending(actor))
+
+    @api.get("/connector/orders/{key}")
+    def external_order(key: Key, actor: Bridge):
+        return response(services.settlement.order(actor, key))
+
+    @api.post("/connector/acceptances")
+    def external_arrival(data: AcceptanceInput, actor: Bridge):
+        services.settlement.record(actor, data.command(), services.today(), True)
+        return response({"key": data.key, "version": data.previous + 1})
 
     @api.post("/connector/receipts")
     def confirm(data: Acknowledgement, actor: Bridge):

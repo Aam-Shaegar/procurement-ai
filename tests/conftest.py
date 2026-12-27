@@ -10,7 +10,7 @@ from procurement.adapters.files import S3, SheetReader
 from procurement.domain.types import Actor, Role
 from procurement.repository.base import Database
 from procurement.repository.migrate import migrate
-from procurement.repository.operations import OperationsRepository
+from procurement.repository.settlement import SettlementRepository
 from procurement.service.imports import Imports
 from procurement.service.requests import RequestsService
 from tests.test_domain import BUYER, REQUEST
@@ -26,7 +26,7 @@ def db():
     migrate(admin, 1)
     migrate(admin)
     assert migrate(admin) == []
-    database = Database(os.environ["TEST_DSN"], OperationsRepository)
+    database = Database(os.environ["TEST_DSN"], SettlementRepository)
     database.open()
     yield database
     database.close()

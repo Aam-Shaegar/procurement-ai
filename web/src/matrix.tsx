@@ -108,6 +108,7 @@ export function ReviewPanel({
   }, [work, row.code]);
   const pair =
     data?.pairs.find((p) => p.offer.id === selected) ?? data?.pairs[0];
+  const historic = pair ? data?.evidence.prices[pair.offer.id] : undefined;
   const original = data?.evidence.rows.find((r) => r.id === pair?.offer.id);
   const offer = pair?.offer;
   const decide = async (action: string) => {
@@ -175,6 +176,31 @@ export function ReviewPanel({
               <Info />
               {pair.reason}
             </p>
+            {historic && (
+              <div
+                className={historic.status === "review" ? "warning" : "muted"}
+              >
+                {historic.status === "insufficient"
+                  ? "Для сравнения цены нужно от трёх сопоставимых поставок. Найдено " +
+                    historic.count
+                  : (historic.status === "review"
+                      ? "Проверьте отклонение цены"
+                      : "Цена в обычном диапазоне") +
+                    " · медиана за штуку " +
+                    rub(historic.median!) +
+                    " · " +
+                    historic.count +
+                    " поставок"}
+                {historic.sources?.length ? (
+                  <details>
+                    <summary>Исходные сделки</summary>
+                    {historic.sources.map((s, i) => (
+                      <div key={i}>{s}</div>
+                    ))}
+                  </details>
+                ) : null}
+              </div>
+            )}
             <Comparison reference={row.body.spec} offer={offer} />
             <div className="terms">
               <span>

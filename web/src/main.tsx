@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  ChartColumnIncreasing,
   Boxes,
   Calculator,
   CalendarDays,
@@ -42,6 +43,7 @@ import {
 } from "./api";
 import { Brand, Empty, Loading, Metadata, Modal, State } from "./common";
 import { Billing, Notifications } from "./operations";
+import { Analytics } from "./settlement";
 import { FileForm, ImportCenter } from "./imports";
 import { Offers } from "./matrix";
 import {
@@ -447,6 +449,8 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
     "accountant",
   );
   const base: NavItem[] = read ? [["queue", "Заявки", LayoutList]] : [];
+  if (has(user, "owner", "manager", "accountant", "analyst"))
+    base.push(["analytics", "Аналитика", ChartColumnIncreasing]);
   if (has(user, "owner")) base.push(["settings", "Настройки", Settings2]);
   if (has(user, "owner", "accountant"))
     base.push(["billing", "Тариф и расход", WalletCards]);
@@ -640,6 +644,7 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
             ) : (
               !error && <Loading />
             ))}
+          {page === "analytics" && <Analytics />}
           {page === "billing" && <Billing />}
           {page === "settings" && <Admin />}
           {page === "support" && <Support />}

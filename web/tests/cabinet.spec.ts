@@ -122,6 +122,19 @@ test("PR-07 · два независимых сеанса и новая реви
   await finance.getByRole("button", { name: "Подтвердить номер" }).click();
   await expect(finance.getByText("Черновик подтверждён")).toBeVisible();
   await capture(finance, "export");
+  await finance.getByRole("button", { name: "Внести приёмку" }).click();
+  await finance.getByLabel("Документ приёмки").fill("Акт 001");
+  await finance
+    .getByRole("button", { name: "Заполнить по плану на сегодня" })
+    .click();
+  await finance.getByRole("button", { name: "Подтвердить приёмку" }).click();
+  await expect(
+    finance.getByRole("button", { name: "Исправить приёмку" }),
+  ).toBeVisible();
+  await expect(
+    finance.getByText("Нет сопоставимого текущего варианта за дату расчёта"),
+  ).toBeVisible();
+  await capture(finance, "acceptance");
   await finance.getByRole("button", { name: "Тариф и расход" }).click();
   await expect(
     finance.getByRole("heading", { name: "Последние импорты месяца" }),
@@ -133,6 +146,9 @@ test("PR-07 · два независимых сеанса и новая реви
   ).toBeVisible();
   await expect(
     finance.getByRole("dialog").getByText(/Передача завершена/),
+  ).toBeVisible();
+  await expect(
+    finance.getByRole("dialog").getByText(/Приёмка сверена/),
   ).toBeVisible();
   const marked = finance.waitForResponse(
     (r) => r.url().includes("/v1/notices/") && r.request().method() === "POST",
@@ -168,6 +184,17 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(buyer.getByLabel("Назначение колонки 4")).toHaveValue("price");
   await buyer.getByRole("button", { name: "Матрица цен" }).click();
   await expect(buyer.getByText("Идентично")).toBeVisible();
+  const analyst = await browser.newPage();
+  await login(analyst, "analyst", false);
+  await expect(
+    analyst.getByRole("heading", { name: "Исполнение заказов" }),
+  ).toBeVisible();
+  await expect(analyst.getByText(/10\s?000 ₽/)).toBeVisible();
+  await expect(
+    analyst.getByRole("button", { name: "Заявки", exact: true }),
+  ).toHaveCount(0);
+  await capture(analyst, "analytics");
+  await analyst.close();
   const support = await browser.newPage();
   await login(support, "support", false);
   await expect(
@@ -179,6 +206,7 @@ test("PR-07 · два независимых сеанса и новая реви
   await support.close();
   const admin = await browser.newPage();
   await login(admin, "admin", false);
+  await admin.getByRole("button", { name: "Настройки" }).click();
   await admin.getByRole("button", { name: /bridge/ }).click();
   await admin.getByRole("button", { name: "Выпустить токен 1С" }).click();
   await admin.getByRole("button", { name: "Подтвердить замену" }).click();

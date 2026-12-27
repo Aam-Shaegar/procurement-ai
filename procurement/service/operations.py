@@ -12,6 +12,7 @@ AUDIENCE = {
     "job_failed": (Role.BUYER, Role.OPERATOR),
     "receipt": (Role.ACCOUNTANT,),
     "sent": (Role.BUYER, Role.ACCOUNTANT),
+    "arrival": (Role.BUYER, Role.ACCOUNTANT),
     "received": (Role.BUYER, Role.MANAGER, Role.ACCOUNTANT),
     "limit": (Role.OWNER,),
     "contract": (Role.OWNER,),

@@ -19,6 +19,8 @@ IMMUTABLE = {
     "errors",
     "exports",
     "usage_entries",
+    "acceptances",
+    "arrivals",
     "receipts",
 }
 
