@@ -10,6 +10,7 @@ from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBea
 from pydantic import BeforeValidator, Field, SecretStr, field_validator
 from pydantic_core import to_jsonable_python
 
+from procurement.domain.catalog import Assortment, Category
 from procurement.domain.company import Preferences, Supplier
 from procurement.domain.imports import ImportCommand, Layout, Terms
 from procurement.domain.settlement import Acceptance, Arrival
@@ -63,6 +64,7 @@ ERRORS: dict[int | str, dict[str, Any]] = {
     }.items()
 }
 Short = Annotated[str, Field(min_length=1, max_length=96)]
+CategoryId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")]
 Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 
 
@@ -92,7 +94,7 @@ class Member(Input):
     login: Key
     roles: frozenset[Role] = Field(min_length=1)
     limit: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
-    category: Literal["fasteners", "none"] = "fasteners"
+    category: CategoryId = "fasteners"
     enabled: bool = Field(True, strict=True)
 
     @field_validator("login")
@@ -172,7 +174,32 @@ class CompanySettings(Input):
         )
 
 
+class CategoryInput(Input):
+    code: CategoryId
+    name: Short
+    unit: str = Field(min_length=1, max_length=24)
+    fields: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=8)
+
+
+class AssortmentInput(Input):
+    config_version: int = Field(strict=True, gt=0)
+    active: list[CategoryId] = Field(min_length=1, max_length=101)
+    default: CategoryId
+    categories: list[CategoryInput] = Field(max_length=100)
+
+    def assortment(self) -> Assortment:
+        return Assortment(
+            tuple(
+                Category(item.code, item.name, item.unit, tuple(item.fields))
+                for item in self.categories
+            ),
+            tuple(self.active),
+            self.default,
+        )
+
+
 class NewRequest(Input):
+    category: CategoryId = "fasteners"
     id: Key
     title: Short
     warehouse: Short
@@ -437,6 +464,11 @@ def router(services: Services, secure: bool) -> APIRouter:
         services.access.company(actor, data.config_version, data.name, data.preferences())
         return Response(status_code=204)
 
+    @api.put("/settings/assortment", status_code=204, openapi_extra=CHANGE)
+    def assortment(data: AssortmentInput, actor: Signed):
+        services.access.assortment(actor, data.config_version, data.assortment())
+        return Response(status_code=204)
+
     @api.get("/requests", response_model=list[view.QueueEntry])
     def requests(
         actor: Signed, warehouse: str = "", phase: str = "", search: str = "", offset: Offset = 0
@@ -445,7 +477,8 @@ def router(services: Services, secure: bool) -> APIRouter:
 
     @api.post("/requests", status_code=201, response_model=view.Creation, openapi_extra=CHANGE)
     def create(data: NewRequest, actor: Signed):
-        lines = services.imports.demand(actor, data.file_id, data.layout)
+        definition = services.imports.definition(actor, data.category)
+        lines = services.imports.demand(actor, data.file_id, data.layout, definition)
         request = Revision(
             data.id,
             1,
@@ -455,6 +488,8 @@ def router(services: Services, secure: bool) -> APIRouter:
             lines,
             tuple(data.suppliers),
             Money(data.budget) if data.budget is not None else None,
+            category=data.category,
+            definition=definition,
         )
         services.requests.create(actor, request, data.title)
         return response({"id": data.id, "revision": 1}, 201)
@@ -486,19 +521,39 @@ def router(services: Services, secure: bool) -> APIRouter:
         )
 
     @api.post("/files", status_code=201, response_model=view.Upload, openapi_extra=CHANGE)
-    def upload(file: UploadFile, actor: Signed):
+    def upload(
+        file: UploadFile, actor: Signed, category: CategoryId = "fasteners", demand: bool = False
+    ):
         return response(
-            services.imports.upload(actor, file.filename or "", file.file.read(16 * 1024 * 1024 + 1)),
+            services.imports.upload(
+                actor, file.filename or "", file.file.read(16 * 1024 * 1024 + 1), category, demand
+            ),
             201,
         )
 
     @api.get("/files/{file_id}", response_model=view.Upload)
-    def metadata(file_id: Key, actor: Signed):
-        return response(services.imports.metadata(actor, file_id))
+    def metadata(file_id: Key, actor: Signed, category: CategoryId = "fasteners", demand: bool = False):
+        return response(services.imports.metadata(actor, file_id, category, demand))
 
     @api.get("/templates", response_model=view.Template | None)
-    def template(supplier: Short, actor: Signed):
-        return response(services.cabinet.template(actor, supplier))
+    def template(supplier: Short, actor: Signed, category: CategoryId = "fasteners"):
+        return response(services.cabinet.template(actor, supplier, category))
+
+    @api.get("/templates.xlsx", response_class=Response, responses=WORKBOOK)
+    def template_xlsx(
+        actor: Signed,
+        category: CategoryId = "fasteners",
+        demand: bool = False,
+        request_id: Key | None = None,
+        revision: Annotated[int | None, Query(gt=0)] = None,
+    ):
+        payload = services.exchange.template(actor, category, demand, request_id, revision)
+        name = "demand" if demand else "price"
+        return Response(
+            payload,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename={name}.xlsx"},
+        )
 
     @api.post("/imports", status_code=202, response_model=view.Ticket, openapi_extra=CHANGE)
     def submit_import(data: NewImport, actor: Signed):

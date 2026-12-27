@@ -4,6 +4,14 @@ from procurement.repository.cabinet import CabinetRepository
 
 
 class ExchangeRepository(CabinetRepository):
+    def workbook_info(self, request_id: str) -> dict:
+        return self.one(
+            """SELECT coalesce(q.company_name,o.name) company,q.title,w.name warehouse,w.division
+            FROM requests q JOIN organizations o USING(org)
+            JOIN warehouses w ON (w.org,w.id)=(q.org,q.warehouse) WHERE q.id=%s""",
+            (request_id,),
+        )
+
     def register_connector(self, actor: Actor, login: str, secret: str) -> None:
         member = self.actor(login)
         if member.roles != {Role.CONNECTOR}:

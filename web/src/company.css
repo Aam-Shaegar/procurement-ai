@@ -270,3 +270,127 @@
     max-width: 64%;
   }
 }
+
+.category-intro {
+  max-width: 76ch;
+  display: grid;
+  gap: 6px;
+}
+.category-fields {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.category-fields > * {
+  background: #f0f4f3;
+  padding: 5px 10px;
+  color: #36574f;
+  font-size: 12px;
+  border: 1px solid #e6eceb;
+  border-radius: 7px;
+  font-weight: 520;
+  overflow-wrap: anywhere;
+}
+.category-fields b {
+  background: #dcf4eb;
+  color: #096755;
+}
+.category-item {
+  overflow-wrap: anywhere;
+}
+.category-item .actions {
+  margin-top: auto;
+}
+.category-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.category-actions details summary {
+  font-size: 12px;
+}
+.category-actions details {
+  max-width: 100%;
+}
+.category-actions details code {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.category-actions button.link {
+  min-height: 28px;
+}
+.category-item .category-actions {
+  margin-top: 0;
+}
+.file-guide {
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  background: #f0f6f4;
+  border-radius: 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.file-guide p {
+  font-size: 13px;
+  color: #49615a;
+  margin-top: 3px;
+}
+.modalbody .file-guide p {
+  margin-block: 3px;
+}
+.file-guide small {
+  display: block;
+  margin-top: 3px;
+}
+.template-link {
+  white-space: normal;
+  text-align: left;
+}
+.spec td,
+.matrix td:first-child > span,
+.settings-title,
+.history b,
+.history span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .settings-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .settings-nav button {
+    padding: 9px 5px;
+  }
+  .settings-nav button[aria-pressed="true"] {
+    background: #e5efeb;
+    border-radius: 7px;
+  }
+  .settings-nav button[aria-pressed="true"]::after {
+    display: none;
+  }
+  .file-guide {
+    gap: 10px;
+  }
+  .file-guide button {
+    width: 100%;
+    text-align: center;
+  }
+  .category-actions button.link {
+    white-space: normal;
+    text-align: left;
+  }
+  .spec {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .spec th,
+  .spec td {
+    overflow-wrap: anywhere;
+  }
+}

@@ -110,10 +110,10 @@ class SettlementRepository(OperationsRepository):
          (SELECT count(*) FROM reviews WHERE verdict='undo') corrections""")
         stats["orders"] = self.db.execute(
             TOTALS
-            + """SELECT e.baseline,sum(a.actual) actual,sum(a.missing) missing,
+            + """SELECT e.baseline,coalesce(q.definition->>'unit','шт') unit,sum(a.actual) actual,sum(a.missing) missing,
             sum(a.excess) excess,sum(a.late) late FROM estimates e JOIN drafts d ON d.export_id=e.id """
             + LATEST
             + """ JOIN requests q ON q.id=e.request_id WHERE q.phase='received'
-            GROUP BY e.id,e.baseline HAVING count(*)=count(a.id)"""
+            GROUP BY e.id,e.baseline,q.definition->>'unit' HAVING count(*)=count(a.id)"""
         ).fetchall()
         return stats

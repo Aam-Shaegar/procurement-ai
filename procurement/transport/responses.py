@@ -2,6 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, NotRequired, TypedDict
 
+from procurement.domain.catalog import Assortment, Category
 from procurement.domain.company import Preferences
 from procurement.domain.imports import Layout
 from procurement.domain.types import (
@@ -110,6 +111,8 @@ class Summary(TypedDict):
 
 class Header(TypedDict):
     id: str
+    category: NotRequired[str]
+    definition: NotRequired[Category | None]
     title: str
     author: str
     warehouse: str
@@ -126,6 +129,7 @@ class QueueEntry(Header, Summary):
 
 
 class RevisionInfo(Header):
+    company_name: NotRequired[str | None]
     suppliers: list[str]
     budget: Decimal | None
     selected: str | None
@@ -241,6 +245,7 @@ class SettlementView(TypedDict):
 
 
 class Profile(TypedDict):
+    assortment: NotRequired[Assortment]
     actor: Actor
     name: str
     config_version: NotRequired[int]
@@ -250,6 +255,7 @@ class Profile(TypedDict):
 
 
 class Settings(TypedDict):
+    assortment: NotRequired[Assortment]
     organization: dict
     preferences: NotRequired[Preferences]
     invitations: NotRequired[list[dict]]
@@ -298,6 +304,7 @@ class Health(TypedDict):
 
 
 class Analytics(TypedDict):
+    by_unit: NotRequired[dict[str, dict[str, int]]]
     completed: int
     comparable: int
     realized: Decimal | None

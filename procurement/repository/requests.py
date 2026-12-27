@@ -5,6 +5,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
+from procurement.domain.catalog import Category
 from procurement.domain.rules import judge
 from procurement.domain.types import (
     Actor,
@@ -28,6 +29,7 @@ LINES = TypeAdapter(Line)
 OFFERS = TypeAdapter(Offer)
 RESULT = TypeAdapter(Scenario)
 POLICY = TypeAdapter(Policy)
+DEFINITION = TypeAdapter(Category)
 
 
 class Requests(CompanyRepository):
@@ -42,9 +44,20 @@ class Requests(CompanyRepository):
         return catalog
 
     def create(self, request: Revision, title: str) -> None:
+        if not self.db.execute(
+            "SELECT id FROM warehouses WHERE id=%s", (request.warehouse,)
+        ).fetchone():
+            raise Failure("Укажите склад своей организации")
         inserted = self.db.execute(
-            "INSERT INTO requests(id,title,author,warehouse,number,phase) VALUES(%s,%s,%s,%s,1,'import') ON CONFLICT DO NOTHING",
-            (request.id, title, request.author, request.warehouse),
+            "INSERT INTO requests(id,title,author,warehouse,number,phase,category,definition,company_name) VALUES(%s,%s,%s,%s,1,'import',%s,%s,(SELECT name FROM organizations)) ON CONFLICT DO NOTHING",
+            (
+                request.id,
+                title,
+                request.author,
+                request.warehouse,
+                request.category,
+                body(request.definition) if request.definition else None,
+            ),
         )
         if not inserted.rowcount:
             raise Failure("Код заявки уже занят", 409)
@@ -109,6 +122,8 @@ class Requests(CompanyRepository):
             lines,
             tuple(row["suppliers"]),
             Money(row["budget"]) if row["budget"] is not None else None,
+            category=row["category"],
+            definition=DEFINITION.validate_python(row["definition"]) if row["definition"] else None,
         )
         return Snapshot(
             request,
@@ -140,7 +155,11 @@ class Requests(CompanyRepository):
             actor.user,
             catalog,
             snapshot.batches,
-            {"code": code, "quantity": {"before": previous, "after": quantity}},
+            {
+                "code": code,
+                "quantity": {"before": previous, "after": quantity},
+                **({"unit": old.definition.unit} if old.definition else {}),
+            },
             Phase.REVIEW if snapshot.batches else Phase.IMPORT,
         )
         return changed.number

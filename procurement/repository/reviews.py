@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from procurement.domain.catalog import CATALOG_RULES, CatalogSpec
 from procurement.domain.prices import Price
 from procurement.domain.rules import judge
 from procurement.domain.types import RULES, Actor, Line, Offer, Pair, Phase, Verdict
@@ -83,7 +84,7 @@ class ReviewRepository(ImportRepository):
                 "code": code,
                 "model": model,
                 "scores": scores,
-                "rules": RULES,
+                "rules": CATALOG_RULES if model == CATALOG_RULES else RULES,
                 "monitoring": monitoring,
             },
         )
@@ -110,6 +111,8 @@ class ReviewRepository(ImportRepository):
                 "INSERT INTO reviews(request_id,revision,code,offer,verdict,note,actor) VALUES(%s,%s,%s,%s,%s,%s,%s)",
                 (old.id, changed.number, line.code, offer.id, choice.verdict, choice.note, actor.user),
             )
+            if isinstance(line.spec, CatalogSpec):
+                continue
             link = (line.code, body(line.spec), offer.supplier, offer.sku)
             if choice.verdict == Verdict.EXACT:
                 self.db.execute(

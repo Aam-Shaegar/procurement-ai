@@ -4,6 +4,7 @@ import json
 import resource
 import sys
 import zipfile
+from collections import Counter
 from datetime import date, datetime
 from itertools import islice
 from pathlib import PurePosixPath
@@ -41,6 +42,27 @@ def collect(rows, preview):
     return result
 
 
+def csv_delimiter(text: str) -> str:
+    sample = text[:131072]
+
+    def score(delimiter: str) -> tuple[int, int, int]:
+        reader = csv.reader(io.StringIO(sample, newline=""), delimiter=delimiter, strict=True)
+        widths: Counter[int] = Counter()
+        try:
+            for row in islice(reader, 48):
+                if 1 < len(row) <= MAX_COLUMNS:
+                    widths[len(row)] += 1
+        except csv.Error:
+            if len(sample) == len(text):
+                return (0, 0, 0)
+        return max(
+            ((count, sum(widths.values()), width) for width, count in widths.items()),
+            default=(0, 0, 0),
+        )
+
+    return max((";", ",", "\t"), key=score)
+
+
 def read(data, ext, sheet):
     if not 0 < len(data) <= MAX_BYTES:
         raise ValueError("Пустой или слишком большой файл")
@@ -51,10 +73,7 @@ def read(data, ext, sheet):
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = data.decode("cp1251")
-        header = text[:8192].splitlines()
-        delimiter = max(
-            (";", ",", "\t"), key=lambda sep: max((line.count(sep) for line in header[:25]), default=0)
-        )
+        delimiter = csv_delimiter(text)
         return {
             "CSV": collect(
                 csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True), not sheet

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  categories,
   ApiError,
   jobs,
   qty,
@@ -23,8 +24,9 @@ import {
 } from "./api";
 import { Empty, Modal } from "./common";
 import { SupplierFields, SupplierPicker } from "./defaults";
+import { TemplateDownload } from "./templates";
 
-const columns: Record<string, string> = {
+const metricColumns: Record<string, string> = {
   sku: "Артикул / код",
   name: "Наименование",
   quantity: "Количество",
@@ -72,6 +74,37 @@ function suggested(
 }
 
 export function FileForm({ user, ctx, created, initial }: ImportProps) {
+  const [picked, chooseCategory] = useState(
+    user.assortment?.default ?? "fasteners",
+  );
+  const category = ctx?.work.request.category ?? picked;
+  const options = categories(user.assortment).filter(
+    (c) => !user.assortment || user.assortment.active.includes(c.code),
+  );
+  const definition = ctx
+    ? ctx.work.request.definition
+    : user.assortment?.categories.find((c) => c.code === category);
+  const properties = definition?.fields.map((_, i) => "field_" + (i + 1)) ?? [];
+  const columns: Record<string, string> = definition
+    ? {
+        sku: ctx ? "Артикул поставщика" : "Код",
+        name: "Наименование",
+        unit: "Единица",
+        ...(ctx
+          ? {
+              reference: "Код заказчика",
+              pack: "Фасовка",
+              price: "Цена",
+              stock: "Остаток",
+              minimum: "Минимум",
+              step: "Кратность",
+            }
+          : { quantity: "Количество" }),
+        ...Object.fromEntries(
+          definition.fields.map((name, i) => [properties[i], name]),
+        ),
+      }
+    : metricColumns;
   const [file, setFile] = useState<Uploaded | undefined>(initial?.file);
   const [index, select] = useState(0);
   const page = file?.preview[index];
@@ -100,6 +133,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
   const required = ctx
     ? ["sku", "name", "pack", "price", "stock"]
     : ["sku", "name", "quantity"];
+  if (definition) required.push("unit", ...properties);
   function resetLayout() {
     setLayout(undefined);
     setAccept(false);
@@ -110,7 +144,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
     const ctrl = new AbortController();
     if (supplier)
       api<Template | null>(
-        "/templates?supplier=" + encodeURIComponent(supplier),
+        "/templates?" + new URLSearchParams({ supplier, category }),
         "GET",
         undefined,
         ctrl.signal,
@@ -122,7 +156,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
           if (!ctrl.signal.aborted) setError(e.message);
         });
     return () => ctrl.abort();
-  }, [supplier]);
+  }, [supplier, category]);
   const upload = async (data: File) => {
     const form = new FormData();
     form.append("file", data);
@@ -130,7 +164,11 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
     inform("");
     working(true);
     try {
-      const r = await api<Uploaded>("/files", "POST", form);
+      const r = await api<Uploaded>(
+        "/files?" + new URLSearchParams({ category, demand: String(!ctx) }),
+        "POST",
+        form,
+      );
       resetLayout();
       setFile(r);
       select(0);
@@ -181,6 +219,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
               .filter(Boolean);
         if (!suppliers.length) throw new Error("Добавьте поставщика к заявке");
         const response = await api<{ id: string }>("/requests", "POST", {
+          category,
           id: form.get("id"),
           title: form.get("title"),
           warehouse: form.get("warehouse"),
@@ -222,7 +261,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
             Название
             <input
               name="title"
-              placeholder="Крепёж для цеха"
+              placeholder="Материалы для цеха"
               required
               maxLength={96}
             />
@@ -251,6 +290,23 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
               placeholder="Без лимита"
             />
           </label>
+          <label>
+            Категория товаров
+            <select
+              value={category}
+              disabled={!!file || busy}
+              onChange={(e) => {
+                chooseCategory(e.target.value);
+                resetLayout();
+              }}
+            >
+              {options.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} · {c.unit}
+                </option>
+              ))}
+            </select>
+          </label>
           <SupplierPicker preferences={user.preferences} />
         </div>
       )}
@@ -275,6 +331,33 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
       {success && (
         <div className="notice" role="status">
           {success}
+        </div>
+      )}
+      {!file && (
+        <div className="file-guide">
+          <div>
+            <b>
+              {definition
+                ? definition.name + " · " + definition.unit
+                : "Метрический крепёж · шт."}
+            </b>
+            <p>
+              {definition
+                ? "Обязательные свойства · " + definition.fields.join(" · ")
+                : "Укажите болт, размер и класс прочности в наименовании."}
+            </p>
+            {ctx && (
+              <small>
+                В бланке есть отдельный лист с позициями этой заявки.
+              </small>
+            )}
+          </div>
+          <TemplateDownload
+            category={category}
+            demand={!ctx}
+            source={ctx?.work.request}
+            label={ctx ? "Скачать бланк прайса" : "Скачать бланк потребности"}
+          />
         </div>
       )}
       {!file ? (
@@ -460,6 +543,13 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                 <SupplierFields supplier={preset} />
               </div>
             )}
+            {ctx && definition && layout.mapping.reference === undefined && (
+              <p className="notice">
+                Без кода заказчика система предложит только единственное точное
+                совпадение всех свойств и единицы. Проверьте неоднозначные
+                строки в отчёте.
+              </p>
+            )}
             {required.some((k) => layout.mapping[k] === undefined) && (
               <p className="warning">
                 Назначьте обязательные поля ·{" "}
@@ -558,7 +648,10 @@ export function ImportCenter({ ctx }: { ctx: Context }) {
                       onClick={() =>
                         run(async () => {
                           const file = await api<Uploaded>(
-                            "/files/" + j.file_id,
+                            "/files/" +
+                              j.file_id +
+                              "?category=" +
+                              encodeURIComponent(ctx.work.request.category),
                           );
                           const supplier = j.supplier;
                           if (supplier)

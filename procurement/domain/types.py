@@ -4,6 +4,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Literal
 
+from procurement.domain.catalog import CatalogSpec, Category
+from procurement.domain.errors import Failure as Failure
+
 RULES = "fasteners-2"
 CENT = Decimal("0.01")
 MAX_AMOUNT = Decimal("9999999999999.99")
@@ -16,13 +19,6 @@ def valid_amount(value: Decimal) -> bool:
         and 0 <= value <= MAX_AMOUNT
         and value == value.quantize(CENT)
     )
-
-
-class Failure(Exception):
-    def __init__(self, message: str, status: int = 422, **details):
-        super().__init__(message)
-        self.status = status
-        self.details = details
 
 
 class Role(StrEnum):
@@ -129,19 +125,23 @@ class Line:
     code: str
     name: str
     quantity: int
-    spec: Specification
-    unit: Literal["шт"] = "шт"
+    spec: Specification | CatalogSpec
+    unit: str = "шт"
     source: str = ""
 
     def __post_init__(self):
         if (
             not self.code.strip()
             or not self.name.strip()
-            or self.unit != "шт"
+            or self.unit != (self.spec.unit if isinstance(self.spec, CatalogSpec) else "шт")
             or type(self.quantity) is not int
             or not 1 <= self.quantity <= 10_000_000
         ):
-            raise Failure("Укажите код, название и целое количество в штуках")
+            raise Failure("Укажите код, название и целое количество в единицах категории")
+        if isinstance(self.spec, CatalogSpec) and (
+            self.spec.reference != self.code or not all(value for _, value in self.spec.properties)
+        ):
+            raise Failure("Укажите код заказчика и все обязательные характеристики")
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +156,7 @@ class Revision:
     budget: Money | None = None
     currency: str = "RUB"
     category: str = "fasteners"
+    definition: Category | None = None
 
     def __post_init__(self):
         if (
@@ -164,13 +165,19 @@ class Revision:
             or len({line.code for line in self.lines}) != len(self.lines)
         ):
             raise Failure("Нужны уникальные строки заявки и положительная ревизия")
-        if (
-            self.category != "fasteners"
-            or self.currency != "RUB"
-            or self.budget
-            and self.budget.currency != self.currency
+        if self.currency != "RUB" or self.budget and self.budget.currency != self.currency:
+            raise Failure("Поддерживается смета в RUB")
+        definition = self.definition
+        if definition is None:
+            if self.category != "fasteners" or any(
+                not isinstance(line.spec, Specification) for line in self.lines
+            ):
+                raise Failure("Для заявки требуется единая категория")
+        elif definition.code != self.category or any(
+            not isinstance(line.spec, CatalogSpec) or not line.spec.fits(definition)
+            for line in self.lines
         ):
-            raise Failure("Поддерживаются крепёж и смета в RUB")
+            raise Failure("Характеристики или единицы расходятся с категорией заявки")
         if not self.warehouse or not self.suppliers or len(set(self.suppliers)) != len(self.suppliers):
             raise Failure("Укажите склад и список разных поставщиков")
 
@@ -181,7 +188,7 @@ class Offer:
     supplier: str
     sku: str
     name: str
-    spec: Specification
+    spec: Specification | CatalogSpec
     warehouse: str
     valid: date
     arrival: date

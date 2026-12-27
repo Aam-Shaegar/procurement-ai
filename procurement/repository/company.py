@@ -1,13 +1,37 @@
 from pydantic import TypeAdapter
 
+from procurement.domain.catalog import Assortment
 from procurement.domain.company import Preferences
 from procurement.domain.types import Actor, Failure
 from procurement.repository.base import Base, body
 
 PREFERENCES = TypeAdapter(Preferences)
+ASSORTMENT = TypeAdapter(Assortment)
 
 
 class CompanyRepository(Base):
+    def assortment(self) -> Assortment:
+        return ASSORTMENT.validate_python(
+            self.one("SELECT assortment FROM organizations")["assortment"]
+        )
+
+    def save_assortment(self, actor: Actor, assortment: Assortment) -> None:
+        row = self.one(
+            """UPDATE organizations SET assortment=%s,config_version=config_version+1
+            RETURNING config_version""",
+            (body(assortment),),
+        )
+        self.event(
+            actor.user,
+            "assortment_updated",
+            actor.org,
+            {
+                "version": row["config_version"],
+                "default": assortment.default,
+                "active": list(assortment.active),
+            },
+        )
+
     def preferences(self) -> Preferences:
         row = self.one("SELECT preferences FROM organizations")
         return PREFERENCES.validate_python(row["preferences"])

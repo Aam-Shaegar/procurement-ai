@@ -149,9 +149,13 @@ def test_separated_and_repeated():
         replace(manager, mfa=False),
         replace(manager, category="other"),
     ]:
-        with pytest.raises(Failure) as denied_result:
-            service.execute(denied, command, TODAY)
-        assert denied_result.value.status == 403
+        for approve in (True, False):
+            with pytest.raises(Failure) as denied_result:
+                service.execute(denied, replace(command, approve=approve), TODAY)
+            assert denied_result.value.status == 403
+        assert db.saves == 0
     for _ in range(2):
         assert service.execute(manager, command, TODAY) == Phase.APPROVED
+    with pytest.raises(Failure, match="лимит"):
+        service.execute(replace(manager, limit=Decimal(5)), command, TODAY)
     assert db.saves == 1

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import {
   Building2,
+  Boxes,
   CheckCircle2,
   ChevronRight,
   Circle,
@@ -23,6 +24,7 @@ import {
   roleName,
   rub,
   type Preferences,
+  type Assortment,
   type Role,
   type Supplier,
   type Warehouse,
@@ -48,8 +50,9 @@ export type Settings = {
   invitations: (Member & { expires: string; issuer: string })[];
   warehouses: Warehouse[];
   preferences: Preferences;
+  assortment: Assortment;
 };
-export type Section = "company" | "team" | "suppliers";
+export type Section = "company" | "team" | "suppliers" | "catalog";
 type Change = { data: Settings; refresh: () => Promise<void> };
 type Navigation = {
   section: Section;
@@ -60,6 +63,7 @@ type Navigation = {
 export function Sections({ data, section, go }: Navigation) {
   const pages: [Section, string, LucideIcon, number?][] = [
     ["company", "Компания", Building2],
+    ["catalog", "Категории", Boxes, data.assortment.active.length],
     ["team", "Команда", UsersRound, data.members.length],
     ["suppliers", "Поставщики", Truck, data.preferences.suppliers.length],
   ];
@@ -83,7 +87,7 @@ export function remaining(data: Settings) {
     (m) =>
       m.roles.includes("manager") &&
       Number(m.max_amount) > 0 &&
-      m.category !== "none" &&
+      (m.category === "all" || data.assortment.active.includes(m.category)) &&
       (!data.organization.separate ||
         !buyers.length ||
         buyers.some((b) => b.login !== m.login)),

@@ -109,6 +109,7 @@ export function Metadata({ request }: { request: Head }) {
   return (
     <span className="muted">
       № {request.id} · Версия {request.number}
+      {request.definition && " · " + request.definition.name}
     </span>
   );
 }

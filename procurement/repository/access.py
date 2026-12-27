@@ -231,6 +231,7 @@ class AccessRepository(CalculationRepository):
             ).fetchall(),
             "organization": self.one("SELECT name,separate,quota,config_version FROM organizations"),
             "preferences": self.preferences(),
+            "assortment": self.assortment(),
             "members": self.db.execute(
                 "SELECT login,roles,max_amount,category,enabled FROM members ORDER BY login"
             ).fetchall(),

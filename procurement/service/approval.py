@@ -54,13 +54,22 @@ class ApproveScenario:
                 raise Failure("Инициатор не может согласовать заявку", 403)
             if snapshot.selected != command.scenario:
                 raise Failure("Выбран другой расчёт", 409, scenario=snapshot.selected)
-            if snapshot.phase == Phase.APPROVED and command.approve:
-                return Phase.APPROVED
-            phase = move(snapshot.phase, Phase.APPROVED if command.approve else Phase.REVIEW, actor)
-            if command.approve:
+            repeated = snapshot.phase == Phase.APPROVED and command.approve
+            if actor.category not in {request.category, "all"}:
+                raise Failure("Категория выходит за пределы полномочий", 403)
+            phase = (
+                Phase.APPROVED
+                if repeated
+                else move(snapshot.phase, Phase.APPROVED if command.approve else Phase.REVIEW, actor)
+            )
+            if command.approve and not repeated:
                 result = releasable(store, snapshot, command.scenario, today)
-                if actor.limit < result.total.amount or actor.category != request.category:
-                    raise Failure("Превышены полномочия по сумме или категории", 403)
+            else:
+                _, result = store.scenario(request.id, request.number, command.scenario)
+            if actor.limit < result.total.amount:
+                raise Failure("Сумма превышает лимит согласования", 403)
+            if repeated:
+                return Phase.APPROVED
             decision = Approval(command.scenario, command.revision, actor.user, command.comment)
             store.save(actor, request.id, decision, phase)
             return phase

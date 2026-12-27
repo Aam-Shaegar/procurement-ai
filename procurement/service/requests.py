@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
+from procurement.domain.catalog import Assortment
 from procurement.domain.company import Preferences
 from procurement.domain.rules import move
 from procurement.domain.types import Actor, Approval, Failure, Phase, Revision, Role
@@ -12,6 +13,7 @@ from procurement.service.ports import Procurement, Snapshot
 
 class RequestChanges(Procurement, Protocol):
     def preferences(self) -> Preferences: ...
+    def assortment(self) -> Assortment: ...
     def create(self, request: Revision, title: str) -> None: ...
     def update_quantity(self, actor: Actor, snapshot: Snapshot, code: str, quantity: int) -> int: ...
 
@@ -31,6 +33,8 @@ class RequestsService:
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
             store.preferences().validate_request(request.suppliers)
+            if store.assortment().get(request.category) != request.definition:
+                raise Failure("Уточните описание категории заявки", 409)
             store.create(request, title)
 
     def quantity(self, actor: Actor, request_id: str, revision: int, code: str, quantity: int) -> int:

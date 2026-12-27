@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   api,
+  categories,
   jobs,
   roleName,
   when,
@@ -12,6 +13,7 @@ import {
 import { Empty, Loading, Modal } from "./common";
 import { Diagnostics, type Health } from "./operations";
 import { OneTimeCode, type Invitation } from "./enrollment";
+import { Catalog } from "./catalog";
 
 import {
   Company,
@@ -162,6 +164,7 @@ export function Admin({
               refresh={refresh}
             />
           )}
+          {section === "catalog" && <Catalog data={data} refresh={refresh} />}
           {section === "suppliers" && (
             <Suppliers data={data} refresh={refresh} />
           )}
@@ -179,7 +182,7 @@ export function Admin({
                       login: "",
                       roles: ["buyer"],
                       max_amount: "0",
-                      category: "fasteners",
+                      category: data.assortment.default,
                       enabled: true,
                     });
                   }}
@@ -445,9 +448,17 @@ export function Admin({
                 />
               </label>
               <label>
-                Категория
+                Категория для согласования
                 <select name="category" defaultValue={user.category}>
-                  <option value="fasteners">Крепёж</option>
+                  {categories(data?.assortment).map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                      {data?.assortment.active.includes(c.code)
+                        ? ""
+                        : " · в архиве"}
+                    </option>
+                  ))}
+                  <option value="all">Все категории, включая будущие</option>
                   <option value="none">Не разрешена</option>
                 </select>
               </label>

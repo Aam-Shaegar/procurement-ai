@@ -6,11 +6,12 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
+from procurement.domain.catalog import CATALOG_RULES, Category
 from procurement.domain.imports import ImportCommand, Parsed
 from procurement.domain.types import RULES, Actor, Failure, Phase, Specification
 from procurement.repository.accounts import Accounts
 from procurement.repository.base import body
-from procurement.repository.requests import OFFERS, Requests
+from procurement.repository.requests import DEFINITION, OFFERS, Requests
 from procurement.service.imports import Job
 from procurement.service.ports import Snapshot
 
@@ -34,10 +35,14 @@ class ImportRepository(Requests, Accounts):
     def file(self, file_id: str) -> dict:
         return self.one("SELECT * FROM files WHERE id=%s", (file_id,))
 
-    def template(self, supplier: str) -> dict | None:
+    def request_definition(self, request_id: str) -> Category | None:
+        row = self.one("SELECT definition FROM requests WHERE id=%s", (request_id,))
+        return DEFINITION.validate_python(row["definition"]) if row["definition"] else None
+
+    def template(self, supplier: str, category: str = "fasteners") -> dict | None:
         return self.db.execute(
-            "SELECT version,headers,mapping FROM templates WHERE supplier=%s ORDER BY version DESC LIMIT 1",
-            (supplier,),
+            "SELECT version,headers,mapping FROM templates WHERE supplier=%s AND category=%s ORDER BY version DESC LIMIT 1",
+            (supplier, category),
         ).fetchone()
 
     def queue_import(
@@ -142,7 +147,7 @@ class ImportRepository(Requests, Accounts):
             )
         ]
 
-    def checkpoint(self, job: Job, rows: list[Parsed]) -> None:
+    def checkpoint(self, job: Job, rows: list[Parsed], custom: bool = False) -> None:
         errors = [{"n": r.ordinal, "detail": r.issues} for r in rows if r.issues]
         updated = self.db.execute(
             """UPDATE jobs SET processed=processed+%s,errors=errors+%s,updated=now(),lease=now()+interval '3 minutes'
@@ -183,7 +188,7 @@ class ImportRepository(Requests, Accounts):
             """INSERT INTO candidates(batch,catalog,code,offer,verdict,reason,score,model,rules)
         SELECT %s,%s,code,offer,verdict,reason,score,model,%s FROM jsonb_to_recordset(%s)
         t(code text,offer text,verdict text,reason text,score real,model text)""",
-            (job.id, job.catalog, RULES, Jsonb(pairs)),
+            (job.id, job.catalog, CATALOG_RULES if custom else RULES, Jsonb(pairs)),
         )
         if errors:
             self.db.execute(
@@ -211,7 +216,8 @@ class ImportRepository(Requests, Accounts):
             raise Failure("Другой прайс поставщика уже заменил исходный", 409)
         self.account_usage(job.id, job.actor, row["processed"], row["errors"])
         self.db.execute("SELECT pg_advisory_xact_lock(hashtext(tenant()),hashtext(%s))", (supplier,))
-        old = self.template(supplier)
+        category = current.revision.category
+        old = self.template(supplier, category)
         headers = row["payload"]["headers"]
         mapping = job.command.layout.mapping
         if not old or old["headers"] != headers or old["mapping"] != mapping:
@@ -223,8 +229,8 @@ class ImportRepository(Requests, Accounts):
                 )
             version = old["version"] + 1 if old else 1
             self.db.execute(
-                "INSERT INTO templates(supplier,version,headers,mapping) VALUES(%s,%s,%s,%s)",
-                (supplier, version, Jsonb(headers), Jsonb(mapping)),
+                "INSERT INTO templates(supplier,version,headers,mapping,category) VALUES(%s,%s,%s,%s,%s)",
+                (supplier, version, Jsonb(headers), Jsonb(mapping), category),
             )
         else:
             version = old["version"]

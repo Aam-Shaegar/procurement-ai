@@ -5,6 +5,7 @@ import {
   day,
   has,
   qty,
+  unit,
   rub,
   when,
   type Context,
@@ -66,6 +67,7 @@ type Report = {
   }[];
 };
 type Analytics = {
+  by_unit: Record<string, { missing: number; excess: number }>;
   requests: number;
   completed: number;
   comparable: number;
@@ -85,11 +87,13 @@ type Analytics = {
 
 function RecordReceipt({
   document: doc,
+  measure,
   today,
   close,
   update,
 }: {
   document: Supplier;
+  measure: string;
   today: string;
   close: () => void;
   update: () => Promise<void>;
@@ -208,12 +212,13 @@ function RecordReceipt({
                 {row.code} · {planned.sku}
               </strong>
               <small>
-                План · {qty(planned.units)} шт. · товары {rub(planned.goods)} ·
-                доставка {rub(planned.delivery)} · {day(planned.arrival)}
+                План · {qty(planned.units)} {measure} · товары{" "}
+                {rub(planned.goods)} · доставка {rub(planned.delivery)} ·{" "}
+                {day(planned.arrival)}
               </small>
               <div className="formgrid">
                 <label>
-                  Принято, шт.
+                  Принято, {measure}
                   <input
                     type="number"
                     step={1}
@@ -293,6 +298,7 @@ function RecordReceipt({
 
 export function Reconciliation({ ctx }: { ctx: Context }) {
   const { user, work } = ctx;
+  const measure = unit(work.request);
   const [data, set] = useState<Report>();
   const [error, fail] = useState("");
   const [editing, edit] = useState<Supplier>();
@@ -347,8 +353,8 @@ export function Reconciliation({ ctx }: { ctx: Context }) {
                   : "Сравнение с текущим вариантом за " + rub(t.baseline)}
           </p>
           <small>
-            Недостача {qty(t.missing)} шт. · сверх плана {qty(t.excess)} шт. ·
-            опоздали {t.late} строк
+            Недостача {qty(t.missing)} {measure} · сверх плана {qty(t.excess)}{" "}
+            {measure} · опоздали {t.late} строк
           </small>
           {data.suppliers.map((d) => (
             <div key={d.id} className="stack comment">
@@ -372,11 +378,11 @@ export function Reconciliation({ ctx }: { ctx: Context }) {
                     <div className="history" key={i}>
                       <strong>{r.code}</strong>
                       <span>
-                        Недостача {qty(r.missing)} шт. · сверх плана{" "}
-                        {qty(r.excess)} шт. · опоздание {r.late} дн.
+                        Недостача {qty(r.missing)} {measure} · сверх плана{" "}
+                        {qty(r.excess)} {measure} · опоздание {r.late} дн.
                       </span>
                       <small>
-                        Цена за штуку{" "}
+                        Цена за {measure}{" "}
                         {r.unit_price_delta === null
                           ? "—"
                           : rub(r.unit_price_delta)}{" "}
@@ -409,6 +415,7 @@ export function Reconciliation({ ctx }: { ctx: Context }) {
           )}
           {editing && (
             <RecordReceipt
+              measure={measure}
               document={editing}
               today={data.today}
               close={() => edit(undefined)}
@@ -424,6 +431,13 @@ export function Reconciliation({ ctx }: { ctx: Context }) {
       )}
     </section>
   );
+}
+
+function amounts(data: Analytics, field: "missing" | "excess") {
+  const values = Object.entries(data.by_unit || {}).map(
+    ([name, value]) => qty(value[field]) + " " + name,
+  );
+  return values.length ? values.join(" · ") : qty(data[field]) + " шт.";
 }
 
 export function Analytics() {
@@ -492,10 +506,10 @@ export function Analytics() {
                 Ждут приёмку<b>{data.awaiting}</b>
               </span>
               <span>
-                Недопоставка<b>{qty(data.missing)} шт.</b>
+                Недопоставка<b>{amounts(data, "missing")}</b>
               </span>
               <span>
-                Сверх плана<b>{qty(data.excess)} шт.</b>
+                Сверх плана<b>{amounts(data, "excess")}</b>
               </span>
               <span>
                 С опозданием<b>{qty(data.late)} строк</b>

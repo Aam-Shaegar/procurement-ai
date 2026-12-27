@@ -1,20 +1,9 @@
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
-from unicodedata import category, normalize
 
+from procurement.domain.catalog import label
 from procurement.domain.types import Failure, Policy, valid_amount
-
-
-def label(value: str, limit: int = 96) -> str:
-    if (
-        not value.strip()
-        or len(value) > limit
-        or value != value.strip()
-        or any(category(character).startswith("C") for character in value)
-    ):
-        raise Failure(f"Укажите название от 1 до {limit} знаков без управляющих символов")
-    return " ".join(normalize("NFC", value).casefold().split())
 
 
 @dataclass(frozen=True, slots=True)

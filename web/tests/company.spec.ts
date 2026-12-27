@@ -10,7 +10,12 @@ async function capture(page: Page, file: string) {
       fullPage: true,
     });
 }
-async function enroll(page: Page, code: string, company = false) {
+async function enroll(
+  page: Page,
+  code: string,
+  company = false,
+  purchase = false,
+) {
   await page.goto("/");
   await page.getByRole("button", { name: "Ввести приглашение" }).click();
   await page.getByLabel("Код приглашения").fill(code);
@@ -19,7 +24,8 @@ async function enroll(page: Page, code: string, company = false) {
     await page.getByLabel("Название компании").fill("Тестовая мастерская");
     await page.getByLabel("Первый склад").fill("Склад материалов");
     await page.getByLabel("Подразделение").fill("Производство");
-    await capture(page, "company-setup");
+    if (purchase) await page.getByLabel(/Я также буду создавать/).check();
+    else await capture(page, "company-setup");
     await page.getByRole("button", { name: "Продолжить" }).click();
   }
   await expect(
@@ -185,4 +191,178 @@ test("Самостоятельное подключение новой комп�
   expect(failures).toEqual([]);
   await user.close();
   await owner.close();
+});
+
+test("Собственная категория от настройки до приёмки без 1С", async ({
+  browser,
+}) => {
+  const path = process.env.E2E_CATALOG_INVITE;
+  if (!path) throw new Error("Запустите scripts.e2e");
+  const buyer = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+  });
+  const lead = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const failures: string[] = [];
+  for (const page of [buyer, lead]) {
+    page.on("pageerror", (error) => failures.push(error.message));
+    page.on("request", (r) => {
+      if (new URL(r.url()).origin !== process.env.E2E_URL)
+        failures.push("Внешний запрос");
+    });
+  }
+  await enroll(buyer, readFileSync(path, "utf8"), true, true);
+  const dialog = buyer.getByRole("dialog");
+  await buyer.getByRole("button", { name: /^Категории/ }).click();
+  await buyer.getByRole("button", { name: "Добавить категорию" }).click();
+  await dialog.getByLabel("Взять за основу").selectOption({ label: "Кабель" });
+  await expect(dialog.getByLabel("Базовая единица")).toHaveValue("м");
+  await dialog
+    .getByLabel("Обязательные характеристики")
+    .fill("Сечение, мм²\nМатериал\nИзоляция");
+  await capture(buyer, "catalog-create");
+  await dialog.getByRole("button", { name: "Создать категорию" }).click();
+  await expect(
+    buyer.getByRole("heading", { name: "Кабель", exact: true }),
+  ).toBeVisible();
+  await buyer.getByRole("button", { name: "В архив", exact: true }).click();
+  await dialog.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(
+    buyer.getByRole("button", { name: "Восстановить", exact: true }),
+  ).toBeVisible();
+  await capture(buyer, "catalog-list");
+  await buyer.getByRole("button", { name: /^Команда \d/ }).click();
+  await buyer.getByRole("button", { name: "Пригласить", exact: true }).click();
+  await dialog.getByLabel("Логин").fill("finance");
+  await dialog.getByLabel("Закупщик").uncheck();
+  await dialog.getByLabel("Руководитель").check();
+  await dialog.getByLabel("Бухгалтер").check();
+  await dialog.getByLabel("Лимит согласования").fill("10000");
+  await expect(
+    dialog.getByLabel("Категория для согласования").locator("option:checked"),
+  ).toHaveText("Кабель");
+  await dialog.getByRole("button", { name: "Создать приглашение" }).click();
+  const token = await dialog.getByTestId("invitation").textContent();
+  if (!token) throw new Error("Не выдано приглашение");
+  await dialog.getByRole("button", { name: "Готово" }).click();
+  await enroll(lead, token);
+  await expect(
+    lead.getByRole("heading", { name: "Заявки на закупку" }),
+  ).toBeVisible();
+  await buyer
+    .getByRole("navigation")
+    .getByRole("button", { name: "Заявки", exact: true })
+    .click();
+  await buyer.getByRole("button", { name: "Новая заявка" }).click();
+  await expect(
+    dialog.getByLabel("Категория товаров").locator("option"),
+  ).toHaveText(["Кабель · м"]);
+  const demand = buyer.waitForEvent("download");
+  await dialog
+    .getByRole("button", { name: "Скачать бланк потребности" })
+    .click();
+  expect(await (await demand).failure()).toBeNull();
+  await dialog.getByLabel("Номер заявки").fill("W-01");
+  await dialog
+    .getByLabel("Название", { exact: true })
+    .fill("Освещение мастерской");
+  await dialog.getByLabel("Поставщики по приоритету").fill("Север");
+  const upload = async (data: string) =>
+    buyer.locator("input[type=file]").setInputFiles({
+      name: "cable.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(data),
+    });
+  await upload(
+    "Код;Наименование;Единица;Количество;Сечение, мм²;Материал;Изоляция\nC-2;Кабель силовой;м;100;2.5;Медь;ПВХ\n",
+  );
+  await dialog.getByRole("button", { name: "Создать заявку" }).click();
+  await buyer.getByRole("heading", { name: "Прайсы поставщиков" }).waitFor();
+  const price = buyer.waitForEvent("download");
+  await buyer.getByRole("button", { name: "Скачать бланк прайса" }).click();
+  expect(await (await price).failure()).toBeNull();
+  await upload(
+    "Код заказчика;Артикул;Название;Единица;Фасовка;Цена;Остаток;Сечение, мм²;Материал;Изоляция\nC-2;CU-100;Кабель медный;м;100;2100;5;2.5;Медь;ПВХ\nC-2;AL-100;Кабель алюминиевый;м;100;900;7;2.5;Алюминий;ПВХ\n",
+  );
+  await expect(
+    buyer.getByLabel("Назначение колонки 10", { exact: true }),
+  ).toHaveValue("field_3");
+  await buyer.getByLabel("Доставка за заказ").fill("0");
+  await capture(buyer, "catalog-price");
+  await buyer.getByRole("button", { name: "Начать импорт" }).click();
+  await expect(buyer.getByText("Готово", { exact: true })).toBeVisible();
+  await buyer.getByRole("button", { name: "Матрица цен", exact: true }).click();
+  await expect(buyer.getByText("Нужно, м", { exact: true })).toBeVisible();
+  await buyer.getByRole("button", { name: /AL-100/ }).click();
+  await dialog.getByLabel("Обоснование решения").fill("Проверка");
+  await expect(
+    dialog.getByRole("button", { name: "Подтвердить", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByRole("button", { name: "Разрешить аналог" }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByRole("cell", { name: "Алюминий", exact: true }),
+  ).toBeVisible();
+  await capture(buyer, "catalog-block");
+  await buyer.keyboard.press("Escape");
+  await buyer.getByRole("button", { name: /CU-100/ }).click();
+  await dialog
+    .getByLabel("Обоснование решения")
+    .fill("Сверены сечение, материал и изоляция");
+  await dialog
+    .getByRole("button", { name: "Подтвердить", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await capture(buyer, "catalog-matrix");
+  await buyer.getByRole("button", { name: "Рассчитать", exact: true }).click();
+  await expect(dialog.getByLabel("Штраф, ₽ за м")).toBeVisible();
+  await dialog.getByRole("button", { name: "Рассчитать", exact: true }).click();
+  await expect(buyer.getByText("Расчёт завершён")).toBeVisible();
+  await buyer
+    .getByRole("button", { name: "Передать Минимум стоимости", exact: true })
+    .click();
+  await buyer
+    .getByLabel("Почему выбран этот вариант")
+    .fill("Проверена одна бухта длиной 100 м");
+  await buyer.getByRole("button", { name: "Передать на согласование" }).click();
+  await expect(
+    buyer.getByText("Версия передана на согласование"),
+  ).toBeVisible();
+  await lead.goto("/#/approval/W-01");
+  await lead.getByLabel("Комментарий к решению").fill("Согласовано по заявке");
+  await capture(lead, "catalog-approval");
+  await lead.getByRole("button", { name: "Утвердить", exact: true }).click();
+  await expect(lead.getByText("Корзина утверждена")).toBeVisible();
+  await expect(lead.getByRole("button", { name: "Передать в 1С" })).toHaveCount(
+    0,
+  );
+  const file = lead.waitForEvent("download");
+  await lead.getByRole("button", { name: "Скачать XLSX" }).click();
+  expect(await (await file).failure()).toBeNull();
+  await lead.getByRole("button", { name: "Оформить файлами" }).click();
+  await lead.getByRole("button", { name: "Подтвердить передачу" }).click();
+  await lead.getByLabel("Номер черновика у поставщика Север").fill("W-01-A");
+  await lead.getByRole("button", { name: "Подтвердить номер" }).click();
+  await lead.getByRole("button", { name: "Внести приёмку" }).click();
+  await lead.getByLabel("Документ приёмки").fill("Приёмка 01");
+  await lead
+    .getByRole("button", { name: "Заполнить по плану на сегодня" })
+    .click();
+  await expect(lead.getByLabel("Принято, м")).toHaveValue("100");
+  await lead.getByRole("button", { name: "Подтвердить приёмку" }).click();
+  await expect(
+    lead.getByRole("button", { name: "Исправить приёмку" }),
+  ).toBeVisible();
+  await capture(lead, "catalog-acceptance");
+  for (const page of [buyer, lead]) {
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBeTruthy();
+    await page.close();
+  }
+  expect(failures).toEqual([]);
 });

@@ -71,7 +71,8 @@ export function Transfer({ ctx }: { ctx: Context }) {
   const [error, setError] = useState("");
   const [choice, choose] = useState<Channel>();
   const authorized = has(user, "accountant");
-  const integrated = user.preferences?.onec === true;
+  const integrated =
+    user.preferences?.onec === true && request.category === "fasteners";
   const allowed =
     ["approved", "exporting", "sent", "received"].includes(request.phase) &&
     has(user, "accountant", "buyer", "manager");

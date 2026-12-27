@@ -1,5 +1,6 @@
 from datetime import date
 
+from procurement.domain.catalog import CatalogSpec
 from procurement.domain.types import (
     Actor,
     Failure,
@@ -45,7 +46,28 @@ FIELDS = {
 
 
 def differences(line: Line, offer: Offer) -> tuple[list[str], list[str], list[str]]:
-    return compare_specs(line.spec, offer.spec)
+    if isinstance(line.spec, Specification) and isinstance(offer.spec, Specification):
+        return compare_specs(line.spec, offer.spec)
+    if not isinstance(line.spec, CatalogSpec) or not isinstance(offer.spec, CatalogSpec):
+        return ["Разные категории товаров"], [], []
+    required, actual = line.spec, offer.spec
+    if required.category != actual.category or tuple(dict(required.properties)) != tuple(
+        dict(actual.properties)
+    ):
+        return ["Разные наборы обязательных характеристик"], [], []
+    blocked = []
+    missing = []
+    if actual.reference != line.code:
+        blocked.append("Код заказчика не совпадает")
+    if actual.unit != line.unit:
+        blocked.append(f"Единица: нужно {line.unit}, предложено {actual.unit}")
+    values = dict(actual.properties)
+    for key, expected in required.properties:
+        if not values[key]:
+            missing.append(f"{key}: нет данных")
+        elif expected != values[key]:
+            blocked.append(f"{key}: нужно {expected}, предложено {values[key]}")
+    return blocked, missing, []
 
 
 def compare_specs(

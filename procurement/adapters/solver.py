@@ -87,8 +87,9 @@ class IntegerCart:
             raw = unit * (100 if offer.included else 100 + offer.vat)
             affordable = ((limit - freight) * 100 + 49) // raw
             if not policy.split and offer.pieces(required) > maximum:
+                measure = revision.definition.unit if revision.definition else "шт."
                 reasons[key] = (
-                    f"Излишек {offer.pieces(required) - need} шт. превышает допуск {maximum - need} шт."
+                    f"Излишек {offer.pieces(required) - need} {measure} превышает допуск {maximum - need} {measure}"
                 )
                 most = 0
             elif most < least or not policy.split and offer.stock < required:

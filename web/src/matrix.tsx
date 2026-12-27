@@ -27,6 +27,8 @@ import {
   type Row,
   type Pair,
   type Spec,
+  type MetricSpec,
+  unit,
 } from "./api";
 import { Empty, Loading, Modal, State } from "./common";
 
@@ -37,7 +39,7 @@ const scopes = [
   ["missing", "Без цены"],
   ["expired", "Просроченные"],
 ];
-const fieldNames: Record<keyof Spec, string> = {
+const fieldNames: Record<keyof MetricSpec, string> = {
   kind: "Вид",
   diameter: "Диаметр, мм",
   length: "Длина, мм",
@@ -52,12 +54,56 @@ function priceText(price: Money | null) {
     ? rub(price.amount)
     : qty(price.amount) + " " + price.currency;
 }
-function differs(reference: Spec, actual: Spec, field: keyof Spec) {
-  if (!reference[field]) return false;
-  return field === "pitch"
-    ? Number(reference.pitch) !== Number(actual.pitch)
-    : reference[field] !== actual[field];
+type Property = {
+  name: string;
+  expected: string | number;
+  actual: string | number;
+  different: boolean;
+  analog?: boolean;
+};
+function compare(reference: Spec, actual: Spec): Property[] {
+  if ("properties" in reference && "properties" in actual) {
+    const values = new Map(actual.properties);
+    const fields: [string, string, string][] = [
+      ["Код заказчика", reference.reference, actual.reference],
+      ["Единица", reference.unit, actual.unit],
+      ...reference.properties.map(([key, value]): [string, string, string] => [
+        key,
+        value,
+        values.get(key) ?? "",
+      ]),
+    ];
+    return fields.map(([name, expected, actual]) => ({
+      name,
+      expected,
+      actual,
+      different: actual !== expected,
+    }));
+  }
+  if ("properties" in reference || "properties" in actual)
+    return [
+      {
+        name: "Категория",
+        expected: "По заявке",
+        actual: "Другая категория",
+        different: true,
+      },
+    ];
+  return (Object.keys(fieldNames) as (keyof MetricSpec)[])
+    .filter((key) => reference[key] || actual[key])
+    .map((key) => ({
+      name: fieldNames[key],
+      expected: reference[key] ?? "",
+      actual: actual[key] ?? "",
+      different:
+        !!reference[key] &&
+        (key === "pitch"
+          ? Number(reference.pitch) !== Number(actual.pitch)
+          : reference[key] !== actual[key]),
+      analog: key === "coating" && !!actual.coating,
+    }));
 }
+
 function Comparison({ reference, offer }: { reference: Spec; offer: Offer }) {
   return (
     <table className="spec">
@@ -69,22 +115,18 @@ function Comparison({ reference, offer }: { reference: Spec; offer: Offer }) {
         </tr>
       </thead>
       <tbody>
-        {(Object.keys(fieldNames) as (keyof Spec)[])
-          .filter((k) => reference[k] || offer.spec[k])
-          .map((k) => (
-            <tr
-              key={k}
-              className={differs(reference, offer.spec, k) ? "diff" : ""}
-            >
-              <td>{fieldNames[k]}</td>
-              <td>{reference[k] || "—"}</td>
-              <td>{offer.spec[k] || "Нет данных"}</td>
-            </tr>
-          ))}
+        {compare(reference, offer.spec).map((field) => (
+          <tr key={field.name} className={field.different ? "diff" : ""}>
+            <td>{field.name}</td>
+            <td>{field.expected || "—"}</td>
+            <td>{field.actual || "Нет данных"}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
 }
+
 export function ReviewPanel({
   ctx,
   row,
@@ -129,10 +171,8 @@ export function ReviewPanel({
   const offer = pair?.offer;
   const blocked = (action: string) => {
     if (!offer || !["exact", "analog"].includes(action)) return false;
-    return (Object.keys(fieldNames) as (keyof Spec)[]).some(
-      (field) =>
-        differs(row.body.spec, offer.spec, field) &&
-        !(action === "analog" && field === "coating" && offer.spec.coating),
+    return compare(row.body.spec, offer.spec).some(
+      (field) => field.different && !(action === "analog" && field.analog),
     );
   };
   const decide = async (action: string) => {
@@ -158,7 +198,7 @@ export function ReviewPanel({
         <div className="between">
           <div>
             <span className="eyebrow">
-              {row.code} · {qty(row.body.quantity)} шт.
+              {row.code} · {qty(row.body.quantity)} {unit(row.body.spec)}
             </span>
             <h2>{row.body.name}</h2>
           </div>
@@ -217,7 +257,9 @@ export function ReviewPanel({
                   : (historic.status === "review"
                       ? "Проверьте отклонение цены"
                       : "Цена в обычном диапазоне") +
-                    " · медиана за штуку " +
+                    " · медиана за " +
+                    unit(row.body.spec) +
+                    " " +
                     rub(historic.median!) +
                     " · " +
                     historic.count +
@@ -287,13 +329,15 @@ export function ReviewPanel({
             </details>
             <p className="muted">
               Правила {data.evidence.rules} ·{" "}
-              {data.mode === "shadow"
-                ? "Модель проверяется без влияния на допуск"
-                : data.mode === "trial"
-                  ? "Модель изменила только порядок предложений"
-                  : data.mode === "unavailable"
-                    ? "Модель недоступна. Новые пары проверяет эксперт"
-                    : "Действуют правила и экспертные связи"}
+              {"properties" in row.body.spec
+                ? "Решение принимает эксперт, все свойства обязательны"
+                : data.mode === "shadow"
+                  ? "Модель проверяется без влияния на допуск"
+                  : data.mode === "trial"
+                    ? "Модель изменила только порядок предложений"
+                    : data.mode === "unavailable"
+                      ? "Модель недоступна. Новые пары проверяет эксперт"
+                      : "Действуют правила и экспертные связи"}
             </p>
             {has(user, "expert") &&
               !["sent", "exporting", "received"].includes(
@@ -336,7 +380,7 @@ export function ReviewPanel({
           </>
         ) : data ? (
           <Empty>
-            Кандидатов пока нет. Проверьте размеры и загруженные файлы.
+            Кандидатов пока нет. Проверьте свойства товара и отчёты импорта.
           </Empty>
         ) : null}
       </section>
@@ -365,7 +409,7 @@ function PriceCell({
         {chosen && <BadgeCheck />}
       </span>
       <span>
-        за {qty(offer.pack)} шт. · {offer.sku}
+        за {qty(offer.pack)} {unit(offer.spec)} · {offer.sku}
       </span>
       <State name={pair.verdict} />
     </button>
@@ -516,7 +560,7 @@ export function Offers({
                 <thead>
                   <tr>
                     <th>Позиция заявки</th>
-                    <th>Нужно, шт.</th>
+                    <th>Нужно, {unit(h)}</th>
                     {h.suppliers.map((s, i) => (
                       <th key={s}>
                         <span className={"letter c" + (i % 4)}>{s[0]}</span>
@@ -538,8 +582,16 @@ export function Offers({
                           <strong>{row.body.name}</strong>
                         </button>
                         <span className="muted">
-                          Класс {row.body.spec.strength} · Ø
-                          {row.body.spec.diameter} мм
+                          {"properties" in row.body.spec ? (
+                            row.body.spec.properties
+                              .map(([key, v]) => key + " " + v)
+                              .join(" · ")
+                          ) : (
+                            <>
+                              Класс {row.body.spec.strength} · Ø
+                              {row.body.spec.diameter} мм
+                            </>
+                          )}
                         </span>
                       </td>
                       <td>
@@ -678,7 +730,7 @@ export function Offers({
           >
             <strong>{edit.body.name}</strong>
             <label>
-              Количество, шт.
+              Количество, {unit(h)}
               <input
                 name="quantity"
                 type="number"

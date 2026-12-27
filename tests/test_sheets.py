@@ -151,3 +151,31 @@ def test_identifiers_fit_the_api_and_detail_matches_the_cell():
     demand[1][0] += "X"
     with pytest.raises(Failure, match="96"):
         demand_lines(source, demand, "file")
+
+
+@pytest.mark.parametrize("separator,inside", [(";", ","), (",", ";"), ("\t", ",")])
+def test_csv_quoted_separators_and_comma_prices(separator, inside):
+    title = inside.join(["Медь"] * 15)
+    values = ["Артикул", "Название", "Фасовка", "Цена", "Остаток"]
+    row = ["C-1", f'"{title}"', "100", '"2 100,01"', "8"]
+    table = "\n".join((separator.join(values), separator.join(row)))
+    sheets = SheetReader().read(table.encode("cp1251"), "q.csv")
+    layout = layout_of(sheets)
+    assert sheets["CSV"][1][1] == title
+    assert sheets["CSV"][1][3] == "2 100,01"
+    assert parse_offer(sheets["CSV"][1], layout, TERMS, "Центр", "job", 2).issues == []
+
+
+def test_price_grouping_and_unit_mixup():
+    table = [
+        ["Артикул", "Название", "Фасовка", "Цена", "Остаток"],
+        ["A", "Болт М8×40 8.8", "100", "1\u202f500,00 ₽", "1 000"],
+    ]
+    layout = layout_of({"CSV": table})
+    parsed = parse_offer(table[1], layout, TERMS, "Центр", "job", 2)
+    assert not parsed.issues and parsed.offer.stock == 1000 and parsed.offer.price.amount == 1500
+    for i, bad in [(2, "10 0"), (3, "12 34,50"), (4, "2 ₽")]:
+        broken = table[1].copy()
+        broken[i] = bad
+        issue = parse_offer(broken, layout, TERMS, "Центр", "job", 2).issues[0]
+        assert issue["cell"] == address(i, 2)

@@ -5,7 +5,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
-from procurement.domain.company import Preferences, label
+from procurement.domain.catalog import Assortment, label
+from procurement.domain.company import Preferences
 from procurement.domain.types import Actor, Failure, Organization, Role, Warehouse
 
 
@@ -31,11 +32,18 @@ class AccessStore(Protocol):
     def set_rules(self, separate: bool, quota: int, by: str) -> None: ...
     def lock_company(self, actor: Actor, version: int | None) -> None: ...
     def save_preferences(self, actor: Actor, name: str, preferences: Preferences) -> None: ...
+    def assortment(self) -> Assortment: ...
+    def save_assortment(self, actor: Actor, assortment: Assortment) -> None: ...
     def allow(self, key: str, limit: int) -> bool: ...
 
 
 class AccessDatabase(Protocol):
     def transaction(self, org: str) -> AbstractContextManager[AccessStore]: ...
+
+
+def check_category(store: AccessStore, member: Actor) -> None:
+    if member.category not in {"none", "all", "fasteners"}:
+        store.assortment().get(member.category, active=False)
 
 
 def digest(value: str) -> str:
@@ -87,6 +95,7 @@ class Access:
         hashed, encrypted, seed = self.passwords.issue(password)
         with self.database.transaction(owner.org) as store:
             store.check_actor(owner)
+            check_category(store, member)
             store.add_member(member, hashed, encrypted, owner.user, enabled)
         return seed
 
@@ -107,6 +116,7 @@ class Access:
             raise Failure("Нельзя менять собственные полномочия или организацию", 403)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
+            check_category(store, member)
             store.change_access(actor, member, enabled)
 
     def login(self, org: str, login: str, password: str, otp: str, client: str) -> str:
@@ -153,6 +163,13 @@ class Access:
         with self.database.transaction(actor.org) as store:
             store.lock_company(actor, version)
             store.save_preferences(actor, name, preferences)
+
+    def assortment(self, actor: Actor, version: int, assortment: Assortment) -> None:
+        actor.require(Role.OWNER, privileged=True)
+        with self.database.transaction(actor.org) as store:
+            store.lock_company(actor, version)
+            store.assortment().replace_by(assortment)
+            store.save_assortment(actor, assortment)
 
     def configure(
         self,

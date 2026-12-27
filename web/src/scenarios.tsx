@@ -20,6 +20,7 @@ import {
   has,
   phase,
   qty,
+  unit,
   rub,
   version,
   waitForJob,
@@ -66,7 +67,11 @@ export function SummaryCards({ ctx }: { ctx: Context }) {
         <strong>{chosen ? rub(chosen.body.total.amount) : "—"}</strong>
         <small>
           {chosen
-            ? "С доставкой · " + qty(chosen.body.extra) + " шт. сверх заявки"
+            ? "С доставкой · " +
+              qty(chosen.body.extra) +
+              " " +
+              unit(request) +
+              " сверх заявки"
             : "Нужен расчёт корзины"}
         </small>
       </article>
@@ -120,7 +125,10 @@ export function CalculatorDialog({
           }, "Расчёт завершён");
         }}
       >
-        <PolicyFields policy={ctx.user.preferences?.policy} />
+        <PolicyFields
+          policy={ctx.user.preferences?.policy}
+          unit={unit(work.request)}
+        />
         <p className="notice">
           <Info />
           Порядок приоритета · {work.request.suppliers.join(" → ")}. Сначала
@@ -135,7 +143,7 @@ export function CalculatorDialog({
   );
 }
 
-function Details({ result }: { result: Result }) {
+function Details({ result, measure }: { result: Result; measure: string }) {
   const { body, policy } = result;
   return (
     <>
@@ -157,7 +165,10 @@ function Details({ result }: { result: Result }) {
           </b>
         </span>
         <span>
-          Излишек<b>{qty(body.extra)} шт.</b>
+          Излишек
+          <b>
+            {qty(body.extra)} {measure}
+          </b>
         </span>
         <span>
           Штраф<b>{rub(body.penalty)}</b>
@@ -181,7 +192,7 @@ function Details({ result }: { result: Result }) {
               <th>Поставщик</th>
               <th>Артикул</th>
               <th>Уп.</th>
-              <th>Шт.</th>
+              <th>Кол-во, {measure}</th>
               <th>Товары</th>
               <th>Доставка</th>
               <th>Прибытие</th>
@@ -194,7 +205,7 @@ function Details({ result }: { result: Result }) {
                 <td data-name="Поставщик">{row.supplier}</td>
                 <td data-name="Артикул">{row.sku}</td>
                 <td data-name="Упаковок">{qty(row.packs)}</td>
-                <td data-name="Штук">{qty(row.units)}</td>
+                <td data-name={"Кол-во, " + measure}>{qty(row.units)}</td>
                 <td data-name="Товары">{rub(row.goods)}</td>
                 <td data-name="Доставка">{rub(row.delivery)}</td>
                 <td data-name="Прибытие">{day(row.arrival)}</td>
@@ -205,7 +216,7 @@ function Details({ result }: { result: Result }) {
       </div>
       {Object.entries(body.uncovered).map(([code, n]) => (
         <p className="error" key={code}>
-          Не покрыто · {code} · {qty(n)} шт.
+          Не покрыто · {code} · {qty(n)} {measure}
         </p>
       ))}
       <details open={Object.keys(body.reasons).length > 0}>
@@ -365,7 +376,9 @@ export function Scenarios({
               </div>
               <div className="sum">
                 <strong>{rub(r.body.total.amount)}</strong>
-                <small>{qty(r.body.extra)} шт. сверх заявки</small>
+                <small>
+                  {qty(r.body.extra)} {unit(work.request)} сверх заявки
+                </small>
               </div>
               {r.active ? (
                 <State name={r.body.status} />
@@ -417,7 +430,7 @@ export function Scenarios({
         <Modal title={scenarioName(detail)} wide close={() => show(undefined)}>
           <div className="modalbody stack">
             <State name={detail.body.status} />
-            <Details result={detail} />
+            <Details result={detail} measure={unit(work.request)} />
             {can &&
               allowed(detail) &&
               detail.revision === work.request.number && (
@@ -453,6 +466,13 @@ export function Approval({ ctx }: { ctx: Context }) {
   const { work, user, refresh, run, busy } = ctx;
   const [note, setNote] = useState("");
   const selected = work.scenarios.find((s) => s.id === work.request.selected);
+  const restriction = !["all", work.request.category].includes(
+    user.actor.category,
+  )
+    ? "Чтобы принять решение, нужен руководитель с правом согласования этой категории."
+    : selected && Number(user.actor.limit) < Number(selected.body.total.amount)
+      ? "Сумма превышает ваш лимит согласования. Передайте ссылку руководителю с достаточным лимитом."
+      : "";
   const decide = (approve: boolean) =>
     run(
       async () => {
@@ -480,7 +500,7 @@ export function Approval({ ctx }: { ctx: Context }) {
               <h3>{scenarioName(selected)}</h3>
               <State name={selected.body.status} />
             </div>
-            <Details result={selected} />
+            <Details result={selected} measure={unit(work.request)} />
           </>
         ) : (
           <Empty>Для этой версии не выбран сценарий</Empty>
@@ -496,38 +516,42 @@ export function Approval({ ctx }: { ctx: Context }) {
             <p>{d.note}</p>
           </div>
         ))}
-        {has(user, "manager") && work.request.phase === "pending" && (
-          <>
-            <label>
-              Комментарий к решению
-              <textarea
-                required
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Укажите основание утверждения или возврата"
-              />
-            </label>
-            <div className="actions wrap">
-              <button
-                disabled={
-                  busy || !note.trim() || !selected || !allowed(selected)
-                }
-                className="primary"
-                onClick={() => decide(true)}
-              >
-                <Check />
-                Утвердить
-              </button>
-              <button
-                disabled={busy || !note.trim()}
-                onClick={() => decide(false)}
-              >
-                <Undo2 />
-                Вернуть на доработку
-              </button>
-            </div>
-          </>
-        )}
+        {has(user, "manager") &&
+          work.request.phase === "pending" &&
+          (restriction ? (
+            <p className="warning">{restriction}</p>
+          ) : (
+            <>
+              <label>
+                Комментарий к решению
+                <textarea
+                  required
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Укажите основание утверждения или возврата"
+                />
+              </label>
+              <div className="actions wrap">
+                <button
+                  disabled={
+                    busy || !note.trim() || !selected || !allowed(selected)
+                  }
+                  className="primary"
+                  onClick={() => decide(true)}
+                >
+                  <Check />
+                  Утвердить
+                </button>
+                <button
+                  disabled={busy || !note.trim()}
+                  onClick={() => decide(false)}
+                >
+                  <Undo2 />
+                  Вернуть на доработку
+                </button>
+              </div>
+            </>
+          ))}
       </section>
       <Transfer ctx={ctx} />
       <Reconciliation ctx={ctx} />

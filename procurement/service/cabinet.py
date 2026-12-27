@@ -21,7 +21,7 @@ class Views(Protocol):
         limit: int,
     ) -> dict: ...
     def recent_jobs(self) -> list[dict]: ...
-    def template(self, supplier: str) -> dict | None: ...
+    def template(self, supplier: str, category: str = "fasteners") -> dict | None: ...
 
 
 class ViewDatabase(Protocol):
@@ -68,11 +68,11 @@ class Cabinet:
             store.check_actor(actor)
             return store.matrix(request_id, revision, search, scope, order, offset, limit)
 
-    def template(self, actor: Actor, supplier: str) -> dict | None:
+    def template(self, actor: Actor, supplier: str, category: str = "fasteners") -> dict | None:
         actor.require(Role.BUYER, Role.OPERATOR)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
-            return store.template(supplier)
+            return store.template(supplier, category)
 
     def jobs(self, actor: Actor) -> list[dict]:
         actor.require(Role.SUPPORT, Role.OWNER)

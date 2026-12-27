@@ -2,28 +2,11 @@ import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 
+from procurement.domain.catalog import CatalogSpec, Category, cell_value
+from procurement.domain.columns import LOOKUP, TITLE, layout_fields
 from procurement.domain.imports import Layout, Parsed, Terms
 from procurement.domain.types import Failure, Line, Money, Offer, Specification
 
-ALIASES = {
-    "sku": ("артикул", "арт", "sku", "код", "код товара"),
-    "name": ("название", "наименование", "номенклатура", "товар", "name"),
-    "pack": ("упаковка", "фасовка", "штук в упаковке", "шт/уп", "pack"),
-    "price": ("цена", "цена упаковки", "цена за упаковку", "price"),
-    "quantity": ("количество", "потребность", "кол-во", "quantity"),
-    "unit": ("единица", "ед", "ед. изм", "unit"),
-    "stock": ("остаток", "наличие", "упаковок в наличии", "stock"),
-    "strength": ("класс", "класс прочности", "strength"),
-    "diameter": ("диаметр", "diameter"),
-    "length": ("длина", "length"),
-    "standard": ("стандарт", "standard"),
-    "coating": ("покрытие", "coating"),
-    "pitch": ("шаг", "шаг резьбы", "pitch"),
-    "minimum": ("минимум", "minimum"),
-    "step": ("кратность", "step"),
-}
-TITLE = {field: values[0].capitalize() for field, values in ALIASES.items()}
-LOOKUP = {alias: field for field, aliases in ALIASES.items() for alias in aliases}
 SIZE = re.compile(r"(?<!\w)m\s*(\d{1,3})\s*x\s*(?:(\d+(?:[.,]\d+)?)\s*x\s*)?(\d{1,4})(?![\d.,])")
 GRADE = re.compile(r"(?<![\d.,])(?:[3-9]|10|12)[.,][0-9](?!\d)")
 STANDARD = re.compile(r"\b(din|iso|гост)\s*[- ]?\s*(\d+(?:-\d+)?)\b")
@@ -39,7 +22,22 @@ def normalized(text: str) -> str:
     )
 
 
-def preview(sheets: dict[str, list[list[str]]]) -> list[dict]:
+def header_name(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", value).strip().casefold().rstrip(".").split())
+
+
+def preview(
+    sheets: dict[str, list[list[str]]], definition: Category | None = None, demand: bool = False
+) -> list[dict]:
+    lookup = (
+        {
+            header_name(alias): field
+            for field, names in layout_fields(definition.fields, demand).items()
+            for alias in names
+        }
+        if definition
+        else LOOKUP
+    )
     result = []
     for sheet, rows in sheets.items():
         best: dict[str, int] = {}
@@ -48,7 +46,7 @@ def preview(sheets: dict[str, list[list[str]]]) -> list[dict]:
             mapping = {}
             duplicates = set()
             for i, cell in enumerate(row):
-                field = LOOKUP.get(cell.strip().casefold().rstrip("."))
+                field = lookup.get(header_name(cell))
                 if field:
                     if field in mapping:
                         duplicates.add(field)
@@ -82,13 +80,21 @@ def address(column: int, row: int) -> str:
     return prefix + str(row)
 
 
-def validate_layout(layout: Layout, rows: list[list[str]], demand: bool = False) -> list[str]:
+def validate_layout(
+    layout: Layout, rows: list[list[str]], demand: bool = False, definition: Category | None = None
+) -> list[str]:
+    fields = layout_fields(definition.fields if definition else (), demand)
     needed = {"sku", "name", "quantity"} if demand else {"sku", "name", "price", "pack", "stock"}
+    if definition:
+        needed.add("unit")
+        needed.update(field for field in fields if field.startswith("field_"))
     missing = needed - layout.mapping.keys()
     if missing:
-        raise Failure("Назначьте колонки: " + ", ".join(TITLE[k] for k in sorted(missing)))
+        raise Failure(
+            "Назначьте колонки: " + ", ".join(TITLE.get(k, fields[k][0]) for k in sorted(missing))
+        )
     if (
-        layout.mapping.keys() - ALIASES.keys()
+        layout.mapping.keys() - fields.keys()
         or len(rows) <= layout.header
         or max(layout.mapping.values()) >= len(rows[layout.header - 1])
     ):
@@ -97,10 +103,10 @@ def validate_layout(layout: Layout, rows: list[list[str]], demand: bool = False)
 
 
 def number(value: str) -> Decimal:
-    raw = value.replace(" ", "").replace("\u00a0", "").replace(",", ".").removesuffix("₽")
-    if not re.fullmatch(r"\d{1,12}(?:\.\d{1,6})?", raw):
+    raw = value.replace("\u00a0", " ").replace("\u202f", " ").replace(",", ".")
+    if not re.fullmatch(r"(?:[0-9]{1,12}|[0-9]{1,3}(?: [0-9]{3}){1,3})(?:\.[0-9]{1,6})?", raw):
         raise ValueError
-    return Decimal(raw)
+    return Decimal(raw.replace(" ", ""))
 
 
 def count(value: str) -> int:
@@ -174,8 +180,19 @@ def pieces(value: str, unit: str) -> int:
     raise Failure("Нужны штуки или тыс. шт с явным коэффициентом")
 
 
-def demand_lines(layout: Layout, rows: list[list[str]], file_id: str) -> tuple[Line, ...]:
-    validate_layout(layout, rows, True)
+def catalog_spec(values: dict[str, str], definition: Category, reference: str) -> CatalogSpec:
+    return CatalogSpec(
+        definition.code,
+        cell_value(values["unit"], 24),
+        cell_value(reference, 96),
+        tuple((name, cell_value(values[f"field_{i}"])) for i, name in enumerate(definition.fields, 1)),
+    )
+
+
+def demand_lines(
+    layout: Layout, rows: list[list[str]], file_id: str, definition: Category | None = None
+) -> tuple[Line, ...]:
+    validate_layout(layout, rows, True, definition)
     result = []
     for n, row in enumerate(rows[layout.header :], layout.header + 1):
         if not any(row):
@@ -186,15 +203,27 @@ def demand_lines(layout: Layout, rows: list[list[str]], file_id: str) -> tuple[L
                 raise Failure("Замените формулы проверенными значениями")
             if len(data["sku"]) > 96:
                 raise Failure("Код потребности должен содержать не более 96 символов")
-            spec = specification(data)
-            if spec.kind != "болт" or not all((spec.diameter, spec.length, spec.strength)):
-                raise Failure("Для эталона укажите болт, размер и класс")
+            spec: Specification | CatalogSpec
+            if definition:
+                spec = catalog_spec(data, definition, data["sku"])
+                if spec.unit != definition.unit:
+                    raise Failure(f"Для этой категории нужна единица «{definition.unit}»")
+                for key, value in spec.properties:
+                    if not value:
+                        raise Failure(f"Заполните характеристику «{key}»")
+                quantity = count(data["quantity"])
+            else:
+                spec = specification(data)
+                if spec.kind != "болт" or not all((spec.diameter, spec.length, spec.strength)):
+                    raise Failure("Для эталона укажите болт, размер и класс")
+                quantity = pieces(data["quantity"], data.get("unit", ""))
             result.append(
                 Line(
-                    data["sku"],
+                    spec.reference if isinstance(spec, CatalogSpec) else data["sku"],
                     data["name"],
-                    pieces(data["quantity"], data.get("unit", "")),
+                    quantity,
                     spec,
+                    unit=definition.unit if definition else "шт",
                     source=f"{file_id}/{layout.sheet}!{address(layout.mapping['quantity'], n)}",
                 )
             )
@@ -208,7 +237,13 @@ def demand_lines(layout: Layout, rows: list[list[str]], file_id: str) -> tuple[L
 
 
 def parse_offer(
-    row: list[str], layout: Layout, terms: Terms, warehouse: str, batch: str, n: int
+    row: list[str],
+    layout: Layout,
+    terms: Terms,
+    warehouse: str,
+    batch: str,
+    n: int,
+    definition: Category | None = None,
 ) -> Parsed:
     values = fields(row, layout)
     issues = []
@@ -232,7 +267,10 @@ def parse_offer(
     price = None
     if not issues:
         try:
-            amount = number(values["price"])
+            price_text = values["price"]
+            if terms.currency == "RUB":
+                price_text = price_text.removesuffix("₽").rstrip()
+            amount = number(price_text)
             if amount <= 0:
                 raise ValueError
             price = Money(amount, terms.currency)
@@ -240,9 +278,19 @@ def parse_offer(
             issue("price", "Уточните положительную цену за упаковку с точностью до копейки")
     field = "name"
     try:
-        spec = specification(values)
+        spec: Specification | CatalogSpec
+        if definition:
+            field = "unit"
+            if not values[field]:
+                raise Failure("Укажите единицу измерения")
+            if "reference" in values and not values["reference"]:
+                field = "reference"
+                raise Failure("Заполните код заказчика во всех строках")
+            spec = catalog_spec(values, definition, values.get("reference", ""))
+        else:
+            spec = specification(values)
         field = "pack"
-        pack = pieces(values[field], values.get("unit", ""))
+        pack = count(values[field]) if definition else pieces(values[field], values.get("unit", ""))
         if not 1 <= pack <= 100_000_000:
             raise ValueError
         field = "stock"

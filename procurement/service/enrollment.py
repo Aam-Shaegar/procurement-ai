@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from procurement.domain.company import label
+from procurement.domain.catalog import label
 from procurement.domain.types import Actor, Failure, Organization, Role, Warehouse
-from procurement.service.access import AccessStore, digest, split
+from procurement.service.access import AccessStore, check_category, digest, split
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class Enrollment:
         value = secrets.token_urlsafe(32)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
+            check_category(store, member)
             expires = store.authorize(member, actor, digest(value))
         return {"code": actor.org + "." + value, "expires": expires}
 

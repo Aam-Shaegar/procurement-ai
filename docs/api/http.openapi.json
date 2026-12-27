@@ -196,6 +196,16 @@
             "title": "Actual",
             "type": "string"
           },
+          "by_unit": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "By Unit",
+            "type": "object"
+          },
           "comparable": {
             "title": "Comparable",
             "type": "integer"
@@ -374,6 +384,76 @@
           "arrived"
         ],
         "title": "ArrivalInput",
+        "type": "object"
+      },
+      "Assortment": {
+        "properties": {
+          "active": {
+            "default": [
+              "fasteners"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Active",
+            "type": "array"
+          },
+          "categories": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "default": {
+            "default": "fasteners",
+            "title": "Default",
+            "type": "string"
+          }
+        },
+        "title": "Assortment",
+        "type": "object"
+      },
+      "AssortmentInput": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "type": "string"
+            },
+            "maxItems": 101,
+            "minItems": 1,
+            "title": "Active",
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryInput"
+            },
+            "maxItems": 100,
+            "title": "Categories",
+            "type": "array"
+          },
+          "config_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "default": {
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+            "title": "Default",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_version",
+          "active",
+          "default",
+          "categories"
+        ],
+        "title": "AssortmentInput",
         "type": "object"
       },
       "Billing": {
@@ -627,6 +707,119 @@
           "created"
         ],
         "title": "CalculationInfo",
+        "type": "object"
+      },
+      "CatalogSpec": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "properties": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Properties",
+            "type": "array"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "unit",
+          "reference",
+          "properties"
+        ],
+        "title": "CatalogSpec",
+        "type": "object"
+      },
+      "Category": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "unit",
+          "fields"
+        ],
+        "title": "Category",
+        "type": "object"
+      },
+      "CategoryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Fields",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 24,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "unit",
+          "fields"
+        ],
+        "title": "CategoryInput",
         "type": "object"
       },
       "Choices": {
@@ -1306,10 +1499,7 @@
         "properties": {
           "category": {
             "default": "fasteners",
-            "enum": [
-              "fasteners",
-              "none"
-            ],
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$",
             "title": "Category",
             "type": "string"
           },
@@ -1510,10 +1700,17 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/Specification"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Specification"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogSpec"
+              }
+            ],
+            "title": "Spec"
           },
           "unit": {
-            "const": "шт",
             "default": "шт",
             "title": "Unit",
             "type": "string"
@@ -1635,10 +1832,7 @@
         "properties": {
           "category": {
             "default": "fasteners",
-            "enum": [
-              "fasteners",
-              "none"
-            ],
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$",
             "title": "Category",
             "type": "string"
           },
@@ -1824,6 +2018,12 @@
             ],
             "title": "Budget"
           },
+          "category": {
+            "default": "fasteners",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+            "title": "Category",
+            "type": "string"
+          },
           "due": {
             "format": "date",
             "title": "Due",
@@ -1946,7 +2146,15 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/Specification"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Specification"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogSpec"
+              }
+            ],
+            "title": "Spec"
           },
           "step": {
             "default": 1,
@@ -2362,6 +2570,9 @@
           "actor": {
             "$ref": "#/components/schemas/Actor"
           },
+          "assortment": {
+            "$ref": "#/components/schemas/Assortment"
+          },
           "config_version": {
             "title": "Config Version",
             "type": "integer"
@@ -2448,9 +2659,23 @@
             "title": "Catalog",
             "type": "string"
           },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
           "covered": {
             "title": "Covered",
             "type": "integer"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "disputed": {
             "title": "Disputed",
@@ -2631,6 +2856,31 @@
           "catalog": {
             "title": "Catalog",
             "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "due": {
             "format": "date",
@@ -2881,6 +3131,9 @@
       },
       "Settings": {
         "properties": {
+          "assortment": {
+            "$ref": "#/components/schemas/Assortment"
+          },
           "invitations": {
             "items": {
               "additionalProperties": true,
@@ -5598,6 +5851,27 @@
         "operationId": "upload_v1_files_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "fasteners",
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "demand",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Demand",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Procurement",
             "required": true,
@@ -5741,6 +6015,27 @@
               "pattern": "^[\\w.:-]+$",
               "title": "File Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "fasteners",
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "demand",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Demand",
+              "type": "boolean"
             }
           }
         ],
@@ -8672,6 +8967,133 @@
         "summary": "Configure"
       }
     },
+    "/v1/settings/assortment": {
+      "put": {
+        "operationId": "assortment_v1_settings_assortment_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Procurement",
+            "required": true,
+            "schema": {
+              "const": "1",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssortmentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте размер и формат тела"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Требуется новый вход"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Нет прав или защитного заголовка"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Объект не найден"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте изменения и актуальность версии"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Слишком большой запрос"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте условия и поля ввода"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Достигнут лимит запросов"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте состояние операции перед повтором"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Assortment"
+      }
+    },
     "/v1/settings/company": {
       "put": {
         "operationId": "preferences_v1_settings_company_put",
@@ -9767,6 +10189,17 @@
               "title": "Supplier",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "fasteners",
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "title": "Category",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9885,6 +10318,179 @@
           }
         ],
         "summary": "Template"
+      }
+    },
+    "/v1/templates.xlsx": {
+      "get": {
+        "operationId": "template_xlsx_v1_templates_xlsx_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "fasteners",
+              "pattern": "^[a-z][a-z0-9_-]{0,47}$",
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "demand",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Demand",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "minLength": 1,
+                  "pattern": "^[\\w.:-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте размер и формат тела"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Требуется новый вход"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Нет прав или защитного заголовка"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Объект не найден"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте изменения и актуальность версии"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Слишком большой запрос"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте условия и поля ввода"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Достигнут лимит запросов"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте состояние операции перед повтором"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Template Xlsx"
       }
     }
   }

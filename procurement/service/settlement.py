@@ -91,6 +91,11 @@ class Settlement:
             store.check_actor(actor)
             facts = store.observations()
         orders = facts.pop("orders")
+        quantities: dict[str, dict[str, int]] = {}
+        for order in orders:
+            grouped = quantities.setdefault(order["unit"], {"missing": 0, "excess": 0})
+            for key in ("missing", "excess"):
+                grouped[key] += int(order[key])
         qualified = [
             r for r in orders if r["baseline"] is not None and not r["missing"] and not r["excess"]
         ]
@@ -103,8 +108,9 @@ class Settlement:
             "comparable": len(qualified),
             "realized": savings,
             "actual": sum((r["actual"] for r in orders), Decimal(0)),
-            "missing": sum(int(r["missing"]) for r in orders),
-            "excess": sum(int(r["excess"]) for r in orders),
+            "missing": quantities.get("шт", {}).get("missing", 0),
+            "excess": quantities.get("шт", {}).get("excess", 0),
+            "by_unit": quantities,
             "late": sum(int(r["late"]) for r in orders),
             "currency": "RUB",
             "manual_ratio": facts["manual"] / facts["pairs"] if facts["pairs"] else None,

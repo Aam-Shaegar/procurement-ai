@@ -25,6 +25,8 @@ def trial_configuration(encoded: str, expected: str) -> Trial | None:
 
 
 def descriptor(item: Line | Offer) -> dict:
+    if not isinstance(item.spec, Specification):
+        raise ValueError("Для пользовательской категории модель крепежа отключена")
     return {
         "id": item.code if isinstance(item, Line) else item.id,
         "sku": item.code if isinstance(item, Line) else item.sku,
@@ -48,7 +50,12 @@ class RemoteRanker:
     )
 
     def score(self, line: Line, offers: list[Offer]) -> tuple[str, dict[str, float]]:
-        if not self.url or not offers:
+        if (
+            not self.url
+            or not offers
+            or not isinstance(line.spec, Specification)
+            or any(not isinstance(offer.spec, Specification) for offer in offers)
+        ):
             return "rules", {}
         key = uuid4().hex
         try:
@@ -74,7 +81,12 @@ class RemoteRanker:
                 or not re.fullmatch(r"[0-9a-f]{64}", output["artifact"])
                 or (self.pinned and output["artifact"] != self.pinned)
                 or output["required_strength"] != line.spec.strength
-                or strengths != {offer.id: offer.spec.strength for offer in offers}
+                or strengths
+                != {
+                    offer.id: offer.spec.strength
+                    for offer in offers
+                    if isinstance(offer.spec, Specification)
+                }
                 or len(output["pairs"]) != len(offers)
                 or any(type(row["score"]) not in (int, float) for row in output["pairs"])
                 or set(scores) != {o.id for o in offers}

@@ -6,14 +6,17 @@ from datetime import date
 from typing import Protocol
 from uuid import uuid4
 
+from procurement.domain.catalog import Assortment, Category
 from procurement.domain.rules import move
-from procurement.domain.types import Actor, Allocation, Draft, Failure, Phase, Receipt, Role
+from procurement.domain.types import Actor, Allocation, Draft, Failure, Phase, Receipt, Revision, Role
 from procurement.service.access import digest, split
 from procurement.service.approval import releasable
 from procurement.service.ports import OrderGateway, Procurement
 
 
 class ExchangeStore(Procurement, Protocol):
+    def assortment(self) -> Assortment: ...
+    def workbook_info(self, request_id: str) -> dict: ...
     def require_onec(self) -> None: ...
     def event(self, actor: str, kind: str, subject: str, details: dict) -> int: ...
     def register_connector(self, actor: Actor, login: str, secret: str) -> None: ...
@@ -33,9 +36,26 @@ class ExchangeDatabase(Protocol):
     def transaction(self, org: str) -> AbstractContextManager[ExchangeStore]: ...
 
 
+@dataclass(frozen=True)
+class OrderInfo:
+    request: Revision
+    title: str
+    company: str
+    warehouse: str
+    division: str
+
+
 class Spreadsheet(Protocol):
+    def template(
+        self, definition: Category | None, demand: bool, request: Revision | None
+    ) -> bytes: ...
     def generate(
-        self, request_id: str, revision: int, scenario: str, rows: tuple[Allocation, ...]
+        self,
+        request_id: str,
+        revision: int,
+        scenario: str,
+        rows: tuple[Allocation, ...],
+        info: OrderInfo | None = None,
     ) -> bytes: ...
 
 
@@ -53,6 +73,31 @@ def deliver(gateway: OrderGateway, draft: Draft, reconcile_only: bool = False) -
 class Exchange:
     database: ExchangeDatabase
     spreadsheet: Spreadsheet
+
+    def template(
+        self, actor: Actor, category: str, demand: bool, request_id: str | None, revision: int | None
+    ) -> bytes:
+        if request_id:
+            actor.require(Role.BUYER, Role.OPERATOR)
+        else:
+            actor.require(Role.BUYER, Role.OPERATOR, Role.OWNER)
+        if (request_id is None) != (revision is None) or demand and request_id:
+            raise Failure("Укажите заявку и её версию только для бланка поставщика")
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            definition = store.assortment().get(category, active=False)
+            request = None
+            if request_id and revision:
+                request = store.load_revision(request_id, revision).revision
+                if request.category != category:
+                    raise Failure("Категория не совпадает с заявкой", 409)
+            store.event(
+                actor.user,
+                "blank_workbook",
+                request_id or category,
+                {"demand": demand, "revision": revision, "category": category},
+            )
+        return self.spreadsheet.template(definition, demand, request)
 
     def token(self, actor: Actor, login: str) -> str:
         actor.require(Role.OWNER, privileged=True)
@@ -97,10 +142,11 @@ class Exchange:
             rows = tuple(r for r in result.rows if not supplier or r.supplier == supplier)
             if not rows:
                 raise Failure("У поставщика нет строк", 404)
+            info = OrderInfo(current.revision, **store.workbook_info(request_id))
             store.event(
                 actor.user, "workbook", request_id, {"scenario": scenario, "supplier": supplier}
             )
-        return self.spreadsheet.generate(request_id, revision, scenario, rows)
+        return self.spreadsheet.generate(request_id, revision, scenario, rows, info)
 
     def export(
         self,
@@ -120,6 +166,10 @@ class Exchange:
             if channel == "onec":
                 store.require_onec()
             current = store.load_revision(request_id, revision, True)
+            if channel == "onec" and current.revision.category != "fasteners":
+                raise Failure(
+                    "Для этой категории используйте XLSX. Коннектор поддерживает только крепёж", 409
+                )
             if current.selected != scenario:
                 raise Failure("Выберите согласованный сценарий", 409)
             previous = store.existing(scenario)

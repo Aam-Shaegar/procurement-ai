@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from time import monotonic
 from typing import Protocol
 
+from procurement.domain.catalog import CATALOG_RULES, CatalogSpec
 from procurement.domain.prices import Price, compare
 from procurement.domain.quality import Trial
 from procurement.domain.rules import judge
@@ -61,7 +62,21 @@ class ReviewService:
             if not line:
                 raise Failure("Нет такой позиции", 404)
             pairs = store.line_pairs(snapshot, [code])
-            selected = sorted(pairs, key=lambda p: (-self.relevance(line, p.offer), p.offer.id))[:100]
+            custom = isinstance(line.spec, CatalogSpec)
+            if custom:
+                selected = sorted(
+                    pairs,
+                    key=lambda p: (
+                        p.verdict == Verdict.REJECT,
+                        p.offer.supplier,
+                        p.offer.sku,
+                        p.offer.id,
+                    ),
+                )[:100]
+            else:
+                selected = sorted(pairs, key=lambda p: (-self.relevance(line, p.offer), p.offer.id))[
+                    :100
+                ]
             if offer and not any(pair.offer.id == offer for pair in selected):
                 requested = next((pair for pair in pairs if pair.offer.id == offer), None)
                 if requested is None:
@@ -75,9 +90,14 @@ class ReviewService:
             if p.offer.price and p.offer.price.currency == "RUB" and p.offer.spec == line.spec
         }
         started = monotonic()
-        model, scores = self.ranker.score(line, [p.offer for p in selected])
+        scores: dict[str, float]
+        if custom:
+            evidence["rules"] = CATALOG_RULES
+            model, scores = CATALOG_RULES, {}
+        else:
+            model, scores = self.ranker.score(line, [p.offer for p in selected])
         elapsed = round((monotonic() - started) * 1000, 3)
-        mode = "shadow" if scores else model
+        mode = "rules" if custom else "shadow" if scores else model
         original = [p.offer.id for p in selected]
         ticket = None
         if scores and self.trial and self.trial.includes(actor.org, model, datetime.now(UTC)):

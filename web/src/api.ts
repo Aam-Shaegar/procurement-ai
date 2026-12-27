@@ -8,7 +8,13 @@ export type Role =
   | "support"
   | "analyst"
   | "connector";
-export type Actor = { user: string; roles: Role[]; org: string; limit: string };
+export type Actor = {
+  user: string;
+  roles: Role[];
+  org: string;
+  limit: string;
+  category: string;
+};
 export type Warehouse = { id: string; name: string; division: string };
 export type Supplier = {
   name: string;
@@ -24,8 +30,30 @@ export type Preferences = {
   restricted: boolean;
   policy: Policy;
 };
+export type Category = {
+  code: string;
+  name: string;
+  unit: string;
+  fields: string[];
+};
+export type Assortment = {
+  categories: Category[];
+  active: string[];
+  default: string;
+};
+export const metricCategory: Category = {
+  code: "fasteners",
+  name: "Метрический крепёж",
+  unit: "шт",
+  fields: ["Диаметр", "Длина", "Класс прочности"],
+};
+export const categories = (assortment?: Assortment) => [
+  metricCategory,
+  ...(assortment?.categories ?? []),
+];
 export type Profile = {
   actor: Actor;
+  assortment?: Assortment;
   preferences?: Preferences;
   config_version: number;
   warehouses: Warehouse[];
@@ -42,6 +70,8 @@ export type Summary = {
 };
 export type Head = {
   id: string;
+  category: string;
+  definition: Category | null;
   title: string;
   author: string;
   warehouse: string;
@@ -56,7 +86,7 @@ export type Head = {
   selected: string | null;
 };
 export type Money = { amount: string; currency: string };
-export type Spec = {
+export type MetricSpec = {
   kind: string;
   diameter: number | null;
   length: number | null;
@@ -65,10 +95,23 @@ export type Spec = {
   coating: string;
   pitch: string | null;
 };
+export type Spec =
+  | MetricSpec
+  | {
+      category: string;
+      unit: string;
+      reference: string;
+      properties: [string, string][];
+    };
+export function unit(item: Head | Spec) {
+  if ("definition" in item) return item.definition?.unit ?? "шт.";
+  return "properties" in item ? item.unit : "шт.";
+}
 export type Line = {
   code: string;
   name: string;
   quantity: number;
+  unit: string;
   spec: Spec;
   source: string;
 };
@@ -317,7 +360,8 @@ export function describe(change: Record<string, unknown>) {
       qty(q.before) +
       " → " +
       qty(q.after) +
-      " шт."
+      " " +
+      String(change.unit ?? "шт.")
     );
   }
   if (change.supplier) return "Обновлены цены · " + change.supplier;
