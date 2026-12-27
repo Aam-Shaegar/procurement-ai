@@ -40,7 +40,7 @@ COPY procurement/domain/ procurement/domain/
 COPY procurement/repository/ procurement/repository/
 COPY procurement/ml/__init__.py procurement/ml/ranker.py procurement/ml/
 COPY migrations/ migrations/
-COPY scripts/__init__.py scripts/start.py scripts/probe.py scripts/contract.py scripts/
+COPY scripts/__init__.py scripts/start.py scripts/probe.py scripts/monitor.py scripts/contract.py scripts/
 USER 10001:10001
 ENTRYPOINT ["/app/.venv/bin/python","-m","scripts.start"]
 CMD ["api"]

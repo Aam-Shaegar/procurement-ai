@@ -24,6 +24,7 @@ ALLOWED = {
     "contract": {"CONTRACT_DSN", "APP_ZONE"},
     "inference": {"MODEL_PATH", "MODEL_SHA256", "ML_TOKEN"},
     "probe": CORE | STORAGE,
+    "monitor": {"MONITOR_DSN"},
     "bootstrap": CORE
     | STORAGE
     | {"APP_PASSWORD", "MIGRATION_URL", "SETUP_ID", "SETUP_SECRET", "MFA_KEY"},
@@ -62,6 +63,7 @@ def main():
         "admin": ["procurement.admin"],
         "contract": ["scripts.contract"],
         "probe": ["scripts.probe"],
+        "monitor": ["scripts.monitor"],
         "code": ["scripts.code", "--file", "/accounts/demo.json"],
     }
     os.execv(sys.executable, [sys.executable, "-m", *commands[job], *extra])

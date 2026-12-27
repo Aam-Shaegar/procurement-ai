@@ -20,6 +20,7 @@
 !scripts/demo.py
 !scripts/code.py
 !scripts/probe.py
+!scripts/monitor.py
 !scripts/contract.py
 !scripts/bootstrap.py
 !deploy/
