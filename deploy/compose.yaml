@@ -13,11 +13,6 @@ x-restricted: &restricted
 x-build: &source
   context: ..
   dockerfile: deploy/Dockerfile
-x-api: &backend
-  image: procurement-ai-backend:0.1.0-rc.1
-  build:
-    <<: *source
-    target: backend
 services:
   db:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
@@ -91,7 +86,11 @@ services:
     network_mode: none
     networks: []
   api:
-    <<: [*restricted, *backend]
+    <<: *restricted
+    image: &backend procurement-ai-backend:0.1.0-rc.1
+    build:
+      <<: *source
+      target: backend
     secrets:
       - source: api
         target: runtime
@@ -106,7 +105,9 @@ services:
       timeout: 4s
       retries: 20
   worker:
-    <<: [*restricted, *backend]
+    <<: *restricted
+    image: *backend
+    pull_policy: never
     command: [worker]
     restart: on-failure:5
     depends_on:

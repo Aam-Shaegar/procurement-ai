@@ -14,39 +14,39 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --only-group infe
 FROM deps AS training_deps
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --only-group training --no-install-project
 FROM python AS model_base
-COPY procurement/__init__.py procurement/runtime.py procurement/
-COPY procurement/domain/ procurement/domain/
-COPY procurement/ml/__init__.py procurement/ml/ranker.py procurement/ml/
-COPY scripts/__init__.py scripts/start.py scripts/
+COPY --chmod=u=rwX,go=rX procurement/__init__.py procurement/runtime.py procurement/
+COPY --chmod=u=rwX,go=rX procurement/domain/ procurement/domain/
+COPY --chmod=u=rwX,go=rX procurement/ml/__init__.py procurement/ml/ranker.py procurement/ml/
+COPY --chmod=u=rwX,go=rX scripts/__init__.py scripts/start.py scripts/
 ENTRYPOINT ["/app/.venv/bin/python","-m","scripts.start"]
 FROM model_base AS training
 COPY --from=training_deps /app/.venv .venv/
-COPY procurement/ml/train.py procurement/ml/corpus.py procurement/ml/assessment.py procurement/ml/
-COPY procurement/service/__init__.py procurement/service/matching.py procurement/service/
+COPY --chmod=u=rwX,go=rX procurement/ml/train.py procurement/ml/corpus.py procurement/ml/assessment.py procurement/ml/
+COPY --chmod=u=rwX,go=rX procurement/service/__init__.py procurement/service/matching.py procurement/service/
 USER 10001:10001
 CMD ["training"]
 FROM model_base AS inference
 COPY --from=inference_deps /app/.venv .venv/
-COPY procurement/ml/server.py procurement/ml/
+COPY --chmod=u=rwX,go=rX procurement/ml/server.py procurement/ml/
 USER 10001:10001
 CMD ["inference"]
 FROM python AS backend
 COPY --from=backend_deps /app/.venv .venv/
-COPY procurement/*.py procurement/
-COPY procurement/adapters/ procurement/adapters/
-COPY procurement/service/ procurement/service/
-COPY procurement/transport/ procurement/transport/
-COPY procurement/domain/ procurement/domain/
-COPY procurement/repository/ procurement/repository/
-COPY procurement/ml/__init__.py procurement/ml/ranker.py procurement/ml/
-COPY migrations/ migrations/
-COPY scripts/__init__.py scripts/start.py scripts/probe.py scripts/monitor.py scripts/contract.py scripts/
+COPY --chmod=u=rwX,go=rX procurement/*.py procurement/
+COPY --chmod=u=rwX,go=rX procurement/adapters/ procurement/adapters/
+COPY --chmod=u=rwX,go=rX procurement/service/ procurement/service/
+COPY --chmod=u=rwX,go=rX procurement/transport/ procurement/transport/
+COPY --chmod=u=rwX,go=rX procurement/domain/ procurement/domain/
+COPY --chmod=u=rwX,go=rX procurement/repository/ procurement/repository/
+COPY --chmod=u=rwX,go=rX procurement/ml/__init__.py procurement/ml/ranker.py procurement/ml/
+COPY --chmod=u=rwX,go=rX migrations/ migrations/
+COPY --chmod=u=rwX,go=rX scripts/__init__.py scripts/start.py scripts/probe.py scripts/monitor.py scripts/contract.py scripts/
 USER 10001:10001
 ENTRYPOINT ["/app/.venv/bin/python","-m","scripts.start"]
 CMD ["api"]
 FROM backend AS laboratory
-COPY examples/ examples/
-COPY scripts/demo.py scripts/code.py scripts/bootstrap.py scripts/
+COPY --chmod=u=rwX,go=rX examples/ examples/
+COPY --chmod=u=rwX,go=rX scripts/demo.py scripts/code.py scripts/bootstrap.py scripts/
 CMD ["bootstrap"]
 FROM node:26.3.1-slim@sha256:f9b8bd6c62fcd007c08ce2bb2907485b624b968fd76094445822e0ec14002cf0 AS web_deps
 WORKDIR /app
@@ -56,6 +56,6 @@ COPY web/ ./
 RUN npm run build
 FROM nginx:1.30.0-alpine@sha256:0272e4604ed93c1792f03695a033a6e8546840f86e0de20a884bb17d2c924883 AS web
 COPY --from=web_deps /app/dist/ /srv/cabinet/
-COPY deploy/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=u=rwX,go=rX deploy/nginx.conf /etc/nginx/nginx.conf
 USER nginx
 ENTRYPOINT ["nginx","-g","daemon off;"]

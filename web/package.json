@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && prettier --check src tests *.mjs && node comments.mjs",
+    "build": "tsc --noEmit && vite build && node notices.mjs",
+    "check": "tsc --noEmit && prettier --check src tests *.mjs && node comments.mjs && node --test notices.check.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {

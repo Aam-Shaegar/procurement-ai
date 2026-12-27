@@ -1,6 +1,8 @@
 import json
+from pathlib import Path
 
 import pytest
+import yaml
 
 from procurement.domain.types import Actor, Failure, Role
 from procurement.runtime import database_url, endpoint, secure
@@ -83,3 +85,12 @@ def test_idempotent_seed(tmp_path):
 def test_no_deployment_comments(path):
     with pytest.raises(ValueError, match="Комментарий"):
         inspect_file(path, b"# comment")
+
+
+def test_lab_builds_each_image_only_once():
+    services = yaml.safe_load(Path("deploy/compose.yaml").read_text())["services"]
+    built = [service["image"] for service in services.values() if "build" in service]
+    assert len(built) == len(set(built)) == 5
+    assert services["worker"]["image"] == services["api"]["image"]
+    assert services["worker"]["pull_policy"] == "never"
+    assert services["login"]["image"] == services["bootstrap"]["image"]

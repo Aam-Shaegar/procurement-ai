@@ -9,6 +9,8 @@ from uuid import uuid4
 
 
 def run():
+    if not __debug__:
+        raise RuntimeError("Проверка поставки требует включённых проверок Python")
     base = "http://127.0.0.1:" + str(int(os.getenv("CABINET_PORT", "18767")))
     agent = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
 
@@ -20,6 +22,16 @@ def run():
 
     with agent.open(base + "/", timeout=10) as html:
         assert b'id="root"' in html.read()
+    notices = request("/third-party.json")
+    assert {item["name"] for item in notices} >= {
+        "@fontsource-variable/inter",
+        "lucide-react",
+        "react-dom",
+        "react",
+        "scheduler",
+    }
+    assert len({item["name"] for item in notices}) == len(notices)
+    assert all(item["version"] and item["identifier"] and item["text"].strip() for item in notices)
     assert request("/ready") == {"status": "ok"}
     org, login, password, otp = sys.stdin.read().strip().split()
     if org != "demo" or login != "buyer":
