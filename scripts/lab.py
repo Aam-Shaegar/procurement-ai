@@ -5,7 +5,7 @@ import secrets
 from pathlib import Path
 
 
-def generate(folder: Path) -> None:
+def generate(folder: Path, bucket: str = "procurement-demo") -> None:
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     os.chmod(folder, 0o700)
 
@@ -25,7 +25,7 @@ def generate(folder: Path) -> None:
         "APP_ENV": "lab",
         "DATABASE_URL": f"host=db dbname=orders user=procurement_app password={password}",
         "APP_ZONE": "Europe/Moscow",
-        "S3_BUCKET": "procurement-demo",
+        "S3_BUCKET": bucket,
         "S3_ENDPOINT": "http://objects:8333",
         "AWS_ACCESS_KEY_ID": app["accessKey"],
         "AWS_SECRET_ACCESS_KEY": app["secretKey"],
@@ -46,9 +46,9 @@ def generate(folder: Path) -> None:
                     "name": "cabinet",
                     "credentials": [app],
                     "actions": [
-                        "Read:procurement-demo",
-                        "Write:procurement-demo",
-                        "List:procurement-demo",
+                        f"Read:{bucket}",
+                        f"Write:{bucket}",
+                        f"List:{bucket}",
                     ],
                 },
             ]
@@ -68,8 +68,8 @@ def generate(folder: Path) -> None:
     write("api", {**public, "MFA_KEY": mfa, "ML_URL": "http://inference:8021", "ML_TOKEN": ml})
     write("worker", {**public, "WORKER_ORGS": "demo"})
     write("inference", {"APP_ENV": "lab", "MODEL_PATH": "/models/ranker.json", "ML_TOKEN": ml})
-    print("Учебные секреты созданы. Сохраните каталог в закрытом месте")
 
 
 if __name__ == "__main__":
     generate(Path(".local/stack"))
+    print("Учебные секреты созданы. Сохраните каталог в закрытом месте")

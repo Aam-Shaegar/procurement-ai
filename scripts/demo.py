@@ -132,7 +132,7 @@ def main():
             with database.transaction(args.org) as store:
                 actor = store.actor("buyer", True)
             examples(services, actor, "17")
-        print("Учебная организация создана. Закрытый файл учётных записей:", args.out)
+        print("Учебная организация создана, учётные записи сохранены в закрытом файле")
     finally:
         database.close()
 
