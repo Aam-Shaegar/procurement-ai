@@ -83,3 +83,24 @@ def test_cost_and_archive_age():
         assert recovery_lag(END, END - timedelta(seconds=seconds)) == (seconds, level)
     with pytest.raises(ValueError):
         recovery_lag(START, END)
+
+
+def test_health_certificate_and_proxy_isolation(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+
+    from tests.serve import local_api
+
+    api = FastAPI()
+
+    @api.get("/ready")
+    def ready():
+        return {"status": "ok"}
+
+    with local_api(tmp_path, api) as port:
+        url = f"https://127.0.0.1:{port}"
+        assert not sample(url)["ready"]
+        monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "input.crt"))
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        record = sample(url)
+        assert record["ready"] and record["http"] == 200

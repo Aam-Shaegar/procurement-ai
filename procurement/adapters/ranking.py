@@ -2,7 +2,8 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import dataclass
+import ssl
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 import httpx
@@ -42,6 +43,9 @@ class RemoteRanker:
     url: str
     token: str
     pinned: str = ""
+    tls: ssl.SSLContext = field(
+        default_factory=ssl.create_default_context, init=False, repr=False, compare=False
+    )
 
     def score(self, line: Line, offers: list[Offer]) -> tuple[str, dict[str, float]]:
         if not self.url or not offers:
@@ -59,6 +63,7 @@ class RemoteRanker:
                 },
                 timeout=2.0,
                 trust_env=False,
+                verify=self.tls,
             )
             response.raise_for_status()
             output = response.json()

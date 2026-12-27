@@ -3,6 +3,7 @@ import calendar
 import hashlib
 import json
 import os
+import ssl
 import stat
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -75,7 +76,12 @@ def sample(
     status = None
     ok = False
     try:
-        answer = httpx.get(target, trust_env=False, timeout=httpx.Timeout(5, connect=2))
+        answer = httpx.get(
+            target,
+            trust_env=False,
+            verify=ssl.create_default_context(),
+            timeout=httpx.Timeout(5, connect=2),
+        )
         status = answer.status_code
         if status == 200:
             payload = answer.json()

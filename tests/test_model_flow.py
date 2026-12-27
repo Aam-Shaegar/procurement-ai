@@ -20,7 +20,7 @@ from procurement.service.matching import SizeIndex
 from procurement.service.ports import Calculation
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import Review, ReviewService
-from tests.serve import serve
+from tests.serve import local_api, serve
 from tests.test_domain import LINE, REQUEST, TODAY, A, C
 from tests.test_imports import file_command
 
@@ -231,3 +231,20 @@ def test_controlled_group_hash_expiry_and_impact(db, tenant, imports, tmp_path, 
     info = impact(os.environ["TEST_DSN"], buyer.org, report["model"], file)
     assert info["predictions"] == 3 and info["trial"] == 1
     assert "scores" not in file.read_text() and "token" not in file.read_text()
+
+
+def test_model_validates_certificate_with_configured_root(monkeypatch, tmp_path):
+    path = tmp_path / "weights"
+    report = train(synthetic(), path)
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setenv("MODEL_PATH", str(path / "ranker.json"))
+    monkeypatch.setenv("MODEL_SHA256", (path / "ranker.sha256").read_text().strip())
+    monkeypatch.setenv("ML_TOKEN", token)
+    with local_api(tmp_path, create()) as port:
+        url = f"https://127.0.0.1:{port}"
+        assert RemoteRanker(url, token).score(LINE, [A]) == ("unavailable", {})
+        monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "input.crt"))
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        model, scores = RemoteRanker(url, token).score(LINE, [A])
+        assert model == report["model"] and 0 <= scores[A.id] <= 1

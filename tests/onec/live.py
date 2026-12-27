@@ -1,72 +1,20 @@
 import os
 import subprocess
-from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
-from ipaddress import ip_address
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from cryptography import x509
 from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Response
 
 from procurement.app import assemble, build
 from procurement.ml.corpus import synthetic
 from procurement.ml.train import train
 from tests.onec.metadata import create
-from tests.serve import serve
+from tests.serve import local_api
 from tests.test_domain import TODAY
 from tests.test_exchange import accounts, split_purchase
 from tests.test_journey import journey
 from tests.test_model_flow import version as inference
-
-
-def certificate(directory):
-    now = datetime.now(UTC)
-    issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Procurement fixture")])
-    authority = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-    def sign(name, key, is_ca):
-        builder = (
-            x509.CertificateBuilder()
-            .subject_name(name)
-            .issuer_name(issuer)
-            .not_valid_before(now - timedelta(minutes=2))
-            .not_valid_after(now + timedelta(hours=1))
-            .serial_number(x509.random_serial_number())
-            .public_key(key.public_key())
-            .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), critical=True)
-        )
-        if not is_ca:
-            builder = builder.add_extension(
-                x509.SubjectAlternativeName(
-                    [x509.IPAddress(ip_address("127.0.0.1")), x509.DNSName("localhost")]
-                ),
-                critical=False,
-            )
-        return builder.sign(authority, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
-
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    (directory / "input.crt").write_bytes(sign(issuer, authority, True))
-    (directory / "site.crt").write_bytes(
-        sign(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")]), key, False)
-    )
-    (directory / "site.key").write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-        )
-    )
-
-
-@contextmanager
-def local_api(directory, app):
-    certificate(directory)
-    with serve(
-        app, ssl_certfile=str(directory / "site.crt"), ssl_keyfile=str(directory / "site.key")
-    ) as port:
-        yield port
 
 
 def platform(root):
