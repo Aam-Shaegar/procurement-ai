@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import subprocess
@@ -89,16 +90,27 @@ def tests(work: Path, env: dict[str, str]):
     print("Маршрутов с успешным ответом по схеме", coverage(work / "observed"))
 
 
-def verify():
+def load(env: dict[str, str], report: Path, runs: int):
+    command = [sys.executable, "-m", "scripts.load"]
+    subprocess.run([*command, "--runs", str(runs), "--report", str(report)], check=True, env=env)
+    if runs == 20:
+        subprocess.run([*command, "--summary", str(report)], check=True, env=env)
+
+
+def verify(load_report: Path | None, runs: int):
     subprocess.run(["make", "web"], check=True)
     with tempfile.TemporaryDirectory() as root:
         work = Path(root)
-        generate(work / "access", "procurement-test")
+        generate(work / "access", "procurement-load" if load_report else "procurement-test")
         project = "procurement-check-" + uuid4().hex[:12]
         compose = ["docker", "compose", "-p", project, "-f", str(compose_file(work))]
         try:
             subprocess.run([*compose, "up", "-d", "--wait", "--wait-timeout", "90"], check=True)
-            tests(work, environment(work, compose))
+            env = environment(work, compose)
+            if load_report:
+                load(env, load_report, runs)
+            else:
+                tests(work, env)
         finally:
             subprocess.run([*compose, "down", "--volumes"], check=True)
         archive = str(work / "sources.zip")
@@ -107,4 +119,10 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--load-report", type=Path)
+    parser.add_argument("--runs", type=int, choices=range(1, 21), default=20)
+    args = parser.parse_args()
+    if args.runs != 20 and not args.load_report:
+        parser.error("--runs требует --load-report")
+    verify(args.load_report, args.runs)

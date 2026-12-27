@@ -8,12 +8,14 @@ import sys
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from math import ceil, isfinite
 from pathlib import Path
+from statistics import median
 from uuid import uuid4
 
+import httpx
 import psycopg
 from cryptography.fernet import Fernet
-from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
@@ -21,7 +23,9 @@ from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build, dependencies
 from procurement.domain.types import Actor, Organization, Role, Warehouse
 from procurement.repository.migrate import migrate
+from procurement.transport.api import COOKIE
 from scripts.code import active_code
+from tests.serve import serve
 
 SUPPLIERS = [f"V{i:02}" for i in range(1, 16)]
 
@@ -80,6 +84,18 @@ def workers(org, count):
             process.wait(timeout=45)
 
 
+def browser(port: int, session: str, first: str):
+    keep = {"PATH", "HOME", "TMPDIR", "LANG", "CHROMIUM_PATH", "PLAYWRIGHT_BROWSERS_PATH"}
+    result = subprocess.check_output(
+        ["node", "web/load.mjs"],
+        input=json.dumps({"port": port, "name": COOKIE, "session": session, "first": first}),
+        text=True,
+        env={k: v for k, v in os.environ.items() if k in keep},
+        timeout=120,
+    )
+    return json.loads(result)
+
+
 def once(count):
     with empty_db() as org:
         database, objects = dependencies()
@@ -91,7 +107,16 @@ def once(count):
         password = secrets.token_urlsafe(24)
         keys = set()
         try:
-            with TestClient(app, headers={"X-Procurement": "1"}) as client:
+            database.open()
+            with (
+                serve(app) as port,
+                httpx.Client(
+                    base_url=f"http://127.0.0.1:{port}",
+                    headers={"X-Procurement": "1"},
+                    timeout=90,
+                    trust_env=False,
+                ) as client,
+            ):
                 seed = services.access.provision(
                     Organization(org, "PR10"), Warehouse("A", "Центр", "Тест"), owner, password
                 )
@@ -175,7 +200,19 @@ def once(count):
                         .raise_for_status()
                         .json()
                     )
+                    api_ready = time.perf_counter()
+                    displayed = browser(port, client.cookies[COOKIE], org[-8:] + "-0")
                     ready = time.perf_counter()
+                    tail = (
+                        client.get("/v1/requests/17/matrix?revision=16&limit=50&offset=4950")
+                        .raise_for_status()
+                        .json()
+                    )
+                    assert len(tail["rows"]) == 50 and tail["rows"][-1]["ordinal"] == 5000
+                    assert (
+                        tail["rows"][-1]["code"] == org[-8:] + "-4999"
+                        and len(tail["rows"][-1]["pairs"]) == 15
+                    )
                     assert work["summary"]["total"] == page["count"] == 5000 and len(page["rows"]) == 50
                     assert all(len(row["pairs"]) == 15 for row in page["rows"])
                     assert set(work["request"]["batches"]) == set(SUPPLIERS)
@@ -189,15 +226,23 @@ def once(count):
                             "SELECT count(*) n,count(distinct code) lines FROM candidates"
                         )
                         assert matrix == {"n": 75000, "lines": 5000}
+                        assert not store.db.execute(
+                            "SELECT code FROM candidates GROUP BY code HAVING count(*)<>15 OR count(distinct batch)<>15 LIMIT 1"
+                        ).fetchone()
                         assert store.billing()["used"] == 150000
                         size = store.one("SELECT pg_database_size(current_database()) bytes")["bytes"]
                     return {
                         "run": org,
                         "start": started.isoformat(),
-                        "seconds": round(ready - begin, 3),
+                        "seconds": ceil((ready - begin) * 1000) / 1000,
                         "uploads": round(queued - begin, 3),
                         "imports": round(complete - queued, 3),
-                        "matrix": round(ready - complete, 3),
+                        "matrix": round(api_ready - complete, 3),
+                        "browser": displayed,
+                        "browser_total": round(ready - api_ready, 3),
+                        "first_code": page["rows"][0]["code"],
+                        "last_code": tail["rows"][-1]["code"],
+                        "bytes": len(demand) + sum(map(len, vendors.values())),
                         "rows": page["count"],
                         "reports": len(work["jobs"]),
                         "processed": sum(job["processed"] for job in status),
@@ -207,17 +252,68 @@ def once(count):
                         "pass": ready - begin <= 600,
                     }
         finally:
+            database.close()
             for digest in keys:
                 objects.delete(org, digest)
 
 
+def summary(records: list[dict]) -> dict:
+    if (
+        len(records) != 20
+        or len({r["run"] for r in records}) != 20
+        or [row["index"] for row in records] != list(range(1, 21))
+    ):
+        raise ValueError("Нужны 20 независимых прогонов по порядку")
+    first = records[0]
+    for row in records:
+        if (
+            row["modified"] is not False
+            or any(row[k] != first[k] for k in ("commit", "workers", "python", "platform"))
+            or row["browser"]["version"] != first["browser"]["version"]
+        ):
+            raise ValueError("Нужны одинаковая версия, чистое дерево и один стенд")
+        if (
+            row["rows"],
+            row["reports"],
+            row["processed"],
+            row["candidates"],
+            row["browser"]["shown"],
+        ) != (5000, 15, 150000, 75000, 50):
+            raise ValueError("Матрица неполна")
+        seconds = row["seconds"]
+        if not isfinite(seconds) or seconds <= 0 or row["pass"] is not (seconds <= 600):
+            raise ValueError("Неверное время или отметка результата")
+    times = sorted(r["seconds"] for r in records)
+    passed = sum(1 for r in records if r["pass"])
+    return {
+        "commit": first["commit"],
+        "count": len(times),
+        "passed": passed,
+        "target_met": passed >= 19,
+        "min_s": times[0],
+        "median_s": round(median(times), 4),
+        "p95_s": times[18],
+        "max_s": times[-1],
+    }
+
+
 def main():
+    if not __debug__:
+        raise RuntimeError("Испытания требуют включённых проверок Python")
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, choices=range(1, 21), default=20)
     parser.add_argument("--workers", type=int, choices=range(1, 9), default=3)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--single", action="store_true")
+    parser.add_argument("--summary", type=Path)
     args = parser.parse_args()
+    if args.summary:
+        with args.summary.open() as source:
+            report = summary([json.loads(line) for line in source])
+        print(json.dumps(report))
+        if not report["target_met"]:
+            raise SystemExit(2)
+        return
     if args.single:
         print(json.dumps(once(args.workers)))
         return
@@ -227,12 +323,19 @@ def main():
     modified = bool(subprocess.check_output(["git", "status", "--porcelain"]))
     passed = 0
     with args.report.open("x") as report:
+        os.fchmod(report.fileno(), 0o600)
         for index in range(args.runs):
+            if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != commit:
+                raise RuntimeError("Версия изменилась во время серии")
+            modified = modified or bool(subprocess.check_output(["git", "status", "--porcelain"]))
             result = subprocess.check_output(
                 [sys.executable, "-m", "scripts.load", "--single", "--workers", str(args.workers)],
                 text=True,
                 timeout=1100,
             )
+            if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != commit:
+                raise RuntimeError("Версия изменилась во время импорта")
+            modified = modified or bool(subprocess.check_output(["git", "status", "--porcelain"]))
             row = {
                 **json.loads(result),
                 "index": index + 1,
