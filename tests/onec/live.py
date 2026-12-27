@@ -12,13 +12,15 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Response
 
-from procurement.adapters.ranking import RemoteRanker
 from procurement.app import assemble, build
+from procurement.ml.corpus import synthetic
+from procurement.ml.train import train
 from tests.onec.metadata import create
 from tests.serve import serve
 from tests.test_domain import TODAY
 from tests.test_exchange import accounts, split_purchase
-from tests.test_settlement import approved_baseline
+from tests.test_journey import journey
+from tests.test_model_flow import version as inference
 
 
 def certificate(directory):
@@ -115,12 +117,18 @@ def platform(root):
     return start
 
 
-def test_platform_pr08(db, tenant, imports):
-    buyer, _, version = approved_baseline(db, tenant, imports)
-    owner, _ = accounts(db, buyer.org)
-    services = assemble(db, imports.objects, RemoteRanker("", ""), Fernet.generate_key().decode())
+def test_platform_pr08(db, imports, tmp_path, monkeypatch):
+    weights = tmp_path / "model"
+    report = train(synthetic(), weights)
+    with inference(weights, monkeypatch) as ranker:
+        services = assemble(db, imports.objects, ranker, Fernet.generate_key().decode())
+        buyer, token, version = journey(db, imports, services)
+        with db.transaction(buyer.org) as store:
+            saved = store.one("SELECT details FROM events WHERE subject='17' AND kind='prediction'")[
+                "details"
+            ]
+            assert saved["model"] == report["model"] and len(saved["scores"]) == 4
     exchange = services.exchange
-    token = exchange.token(owner, "bridge")
     app = build(db, imports.objects, services)
     intercepted = []
 
