@@ -25,6 +25,13 @@
 !scripts/monitor.py
 !scripts/contract.py
 !scripts/bootstrap.py
+!scripts/storage.py
+!scripts/provision.py
+!scripts/installation_tls.py
+!scripts/recovery.py
+!scripts/archive.py
+!scripts/tenant.py
+!scripts/resume.py
 !deploy/
 !deploy/nginx.conf
 **/__pycache__/

@@ -37,7 +37,7 @@ services:
     volumes: [objects:/data]
   training:
     <<: *restricted
-    image: procurement-ai-training:0.1.0-rc.1
+    image: procurement-ai-training:0.2.0-rc.1
     build:
       <<: *source
       target: training
@@ -46,7 +46,7 @@ services:
     networks: []
   inference:
     <<: *restricted
-    image: procurement-ai-inference:0.1.0-rc.1
+    image: procurement-ai-inference:0.2.0-rc.1
     build:
       <<: *source
       target: inference
@@ -64,7 +64,7 @@ services:
       retries: 15
   bootstrap:
     <<: *restricted
-    image: procurement-ai-laboratory:0.1.0-rc.1
+    image: procurement-ai-laboratory:0.2.0-rc.1
     build:
       <<: *source
       target: laboratory
@@ -80,14 +80,14 @@ services:
   login:
     <<: *restricted
     profiles: [tools]
-    image: procurement-ai-laboratory:0.1.0-rc.1
+    image: procurement-ai-laboratory:0.2.0-rc.1
     command: ["code","buyer"]
     volumes: [accounts:/accounts:ro]
     network_mode: none
     networks: []
   api:
     <<: *restricted
-    image: &backend procurement-ai-backend:0.1.0-rc.1
+    image: &backend procurement-ai-backend:0.2.0-rc.1
     build:
       <<: *source
       target: backend
@@ -119,7 +119,7 @@ services:
     stop_grace_period: 3m
   web:
     <<: *restricted
-    image: procurement-ai-web:0.1.0-rc.1
+    image: procurement-ai-web:0.2.0-rc.1
     build:
       <<: *source
       target: web

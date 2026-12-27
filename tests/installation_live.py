@@ -1,0 +1,169 @@
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from scripts.code import active_code
+from scripts.install_config import ROOT
+from scripts.install_engine import Installation
+
+
+def available():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return str(sock.getsockname()[1])
+
+
+def client(path: Path):
+    info = json.loads((path / "instance.json").read_text())
+    context = ssl.create_default_context(cafile=path / "site-ca")
+    return httpx.Client(
+        base_url=f"https://localhost:{info['port']}",
+        verify=context,
+        trust_env=False,
+        timeout=15,
+        headers={"X-Procurement": "1"},
+    )
+
+
+def install(folder: Path, *args, fail=False):
+    package = Path(os.environ.get("TEST_KIT", ROOT)).resolve()
+    proc = subprocess.run(
+        [sys.executable, "-m", "scripts.install", "--home", str(folder), *args],
+        cwd=package,
+        capture_output=True,
+        timeout=420,
+    )
+    if bool(proc.returncode) != fail:
+        pytest.fail(f"{args[0]} завершился с кодом {proc.returncode}. {proc.stderr.decode()[-1500:]}")
+    return proc.stdout.decode()
+
+
+def fixture(path: Path, org: str):
+    state = json.loads((path / "instance.json").read_text())
+    if not state["local"] or state["org"] != org or state["listen"] != "127.0.0.1":
+        raise RuntimeError("Ожидалась отдельная тестовая установка")
+    return Installation(path, state)
+
+
+def test_lifecycle(tmp_path):
+    org = "sample" + uuid4().hex[:12]
+    source = tmp_path / "source"
+    copy = tmp_path / "copy"
+    archive = tmp_path / "archive"
+    marker = tmp_path / "list.json"
+    try:
+        install(source, "init", "--org", org, "--local-images", "--port", available())
+        install(source, "check")
+        text = install(source, "invite")
+        code = re.search(org + r"[.][A-Za-z0-9_-]{43}", text)[0]
+        password = uuid4().hex
+        with client(source) as owner:
+            assert owner.get("/v1/me").status_code == 401
+            assert owner.get("/third-party.json").status_code == 200
+            seed = owner.post("/v1/enrollments/prepare", json=dict(code=code)).raise_for_status().json()
+            body = dict(
+                code=code,
+                proof=seed["proof"],
+                password=password,
+                otp=active_code(seed["seed"]),
+                company=dict(
+                    name="Тестовая компания", warehouse="Основной", division="Отдел", purchase=True
+                ),
+            )
+            enrolled = owner.post("/v1/enrollments/complete", json=body).raise_for_status()
+            assert enrolled.status_code == 201
+            assert {"secure", "httponly", "samesite=strict"} <= set(
+                enrolled.headers["set-cookie"].lower().split("; ")
+            )
+            assert owner.get("/v1/requests").json() == []
+            upload = (
+                owner.post(
+                    "/v1/files",
+                    files={"file": ("demand.csv", (ROOT / "examples/demand.csv").read_bytes())},
+                )
+                .raise_for_status()
+                .json()
+            )
+            layout = {field: upload["preview"][0][field] for field in ("sheet", "header", "mapping")}
+            order = {
+                "file_id": upload["id"],
+                "id": "TEST-1",
+                "title": "Проверка",
+                "due": str(date.today() + timedelta(days=10)),
+                "warehouse": "main",
+                "layout": layout,
+                "suppliers": ["Склад"],
+            }
+            assert owner.post("/v1/requests", json=order).status_code == 201
+            assert (
+                owner.post(
+                    "/v1/settings/invitations", json=dict(login="expert", limit="0", roles=["expert"])
+                ).status_code
+                == 201
+            )
+            install(source, "invite", fail=True)
+            install(source, "stop")
+            install(source, "start")
+            assert owner.get("/v1/requests").raise_for_status().json()[0]["id"] == "TEST-1"
+            install(source, "backup", archive)
+            install(source, "verify", archive)
+            install(source, "backup", archive, fail=True)
+            install(
+                source,
+                "restore",
+                archive,
+                "--keyring",
+                source / "keyring.json",
+                "--local-images",
+                fail=True,
+            )
+            install(
+                copy,
+                "restore",
+                archive,
+                "--keyring",
+                source / "keyring.json",
+                "--local-images",
+                "--port",
+                available(),
+            )
+            assert fixture(copy, org).state["phase"] == "quarantine"
+            install(copy, "start", fail=True)
+            marker.write_text(json.dumps([{"key": "extra", "number": "123", "posted": False}]))
+            install(copy, "resume", "--ticket", "sample-123", "--records", marker, fail=True)
+            assert fixture(copy, org).state["phase"] == "quarantine"
+            marker.write_text("[]")
+            counter = int(time.time()) // 30
+            install(copy, "resume", "--ticket", "sample-123", "--records", marker)
+            install(copy, "check")
+            with client(copy) as restored:
+                restored.cookies.update(owner.cookies)
+                assert restored.get("/v1/me").status_code == 401
+                while int(time.time()) // 30 <= counter:
+                    time.sleep(0.5)
+                login = {
+                    "org": org,
+                    "login": "director",
+                    "password": password,
+                    "otp": active_code(seed["seed"]),
+                }
+                assert restored.post("/v1/sessions", json=login).status_code == 201
+                assert not restored.get("/v1/settings").json()["invitations"]
+                assert restored.get("/v1/requests").json()[0]["id"] == "TEST-1"
+                assert restored.get("/v1/files/" + upload["id"]).json()["digest"] == upload["digest"]
+            assert owner.get("/v1/settings").json()["invitations"][0]["login"] == "expert"
+    finally:
+        for folder in (copy, source):
+            if (folder / "instance.json").is_file():
+                fixture(folder, org).compose("down", "--volumes")

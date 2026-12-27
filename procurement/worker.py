@@ -2,7 +2,9 @@ import logging
 import os
 import signal
 from datetime import datetime
+from pathlib import Path
 from threading import Event
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 from psycopg import Error
@@ -29,8 +31,12 @@ def run() -> None:
     worker = ImportWorker(Imports(database, objects, SheetReader()), SizeIndex)
     calculations = Calculations(database, CalculateCart(database, IntegerCart()))
     database.open()
+    heartbeat = 0.0
     try:
         while not stop.is_set():
+            if os.environ.get("WORKER_HEALTH") == "1" and monotonic() >= heartbeat:
+                Path("/tmp/worker-alive").touch()
+                heartbeat = monotonic() + 10
             active = False
             for org in organizations:
                 try:

@@ -44,11 +44,24 @@ COPY --chmod=u=rwX,go=rX scripts/__init__.py scripts/start.py scripts/probe.py s
 USER 10001:10001
 ENTRYPOINT ["/app/.venv/bin/python","-m","scripts.start"]
 CMD ["api"]
+FROM postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 AS pg_tools
+RUN set -eu; mkdir -p /client/usr/lib /client/etc /client/opt/pg-tools /client/usr/local/bin; \
+    cp -L /lib/ld-musl-*.so.1 /client/usr/lib/; \
+    echo /opt/pg-tools > "/client/etc/ld-musl-$(uname -m).path"; \
+    for tool in /usr/local/bin/pg_dump /usr/local/bin/pg_restore; do \
+      cp "$tool" /client/usr/local/bin/; \
+      ldd "$tool" | awk '$2=="=>" && $3~/^\// {print $3}' | while read -r lib; do cp -L "$lib" /client/opt/pg-tools/; done; \
+    done
+FROM backend AS maintenance
+COPY --from=pg_tools /client/ /
+RUN pg_dump --version && pg_restore --version
+COPY --chmod=u=rwX,go=rX scripts/storage.py scripts/provision.py scripts/installation_tls.py scripts/recovery.py scripts/archive.py scripts/tenant.py scripts/resume.py scripts/
+CMD ["provision"]
 FROM backend AS laboratory
 COPY --chmod=u=rwX,go=rX examples/ examples/
-COPY --chmod=u=rwX,go=rX scripts/demo.py scripts/code.py scripts/bootstrap.py scripts/
+COPY --chmod=u=rwX,go=rX scripts/demo.py scripts/code.py scripts/bootstrap.py scripts/storage.py scripts/
 CMD ["bootstrap"]
-FROM node:26.3.1-slim@sha256:f9b8bd6c62fcd007c08ce2bb2907485b624b968fd76094445822e0ec14002cf0 AS web_deps
+FROM --platform=$BUILDPLATFORM node:26.3.1-slim@sha256:f9b8bd6c62fcd007c08ce2bb2907485b624b968fd76094445822e0ec14002cf0 AS web_deps
 WORKDIR /app
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund

@@ -1,0 +1,197 @@
+import ast
+import json
+import ssl
+import stat
+from unittest.mock import Mock
+
+import pytest
+import yaml
+
+from scripts import install_engine, install_upkeep
+from scripts.install_config import (
+    BASE_IMAGES,
+    COMPONENTS,
+    ROOT,
+    binding,
+    credentials,
+    load_keys,
+    location,
+    networks,
+    private,
+    recovery_keys,
+    tls_files,
+    verify_tls,
+)
+from scripts.install_engine import Installation, pin_images
+from scripts.install_recovery import archive, resume
+from scripts.installation_tls import identity
+from scripts.start import ALLOWED
+
+
+def images():
+    return {name: "sha256:" + str(i) * 64 for i, name in enumerate((*COMPONENTS, *BASE_IMAGES), 1)}
+
+
+def instance(path, phase="ready"):
+    return Installation(
+        path,
+        {
+            "images": images(),
+            "project": "procurement-company-" + "a" * 16,
+            "phase": phase,
+            "db": "orders",
+            "bucket": "inputs",
+        },
+    )
+
+
+def test_same_database_and_objects_as_ci_without_demo_data():
+    spec = yaml.safe_load((ROOT / "deploy/company.yaml").read_text())
+    services = spec["services"]
+    lab = yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["services"]
+    assert {lab["db"]["image"], lab["objects"]["image"]} == set(BASE_IMAGES.values())
+    assert services["db"]["network_mode"] == "none"
+    assert "--auth-local=scram-sha-256" in services["db"]["environment"]["POSTGRES_INITDB_ARGS"]
+    assert services["objects"]["networks"] == ["vault"]
+    assert spec["networks"]["backend"]["internal"] and spec["networks"]["vault"]["internal"]
+    assert {k for k, s in services.items() if s.get("ports")} == {"web"}
+    for component in ("api", "worker"):
+        assert services[component]["environment"]["APP_ENV"] == "production"
+        assert services[component]["networks"] == ["backend"]
+        assert services[component]["cap_drop"] == ["ALL"]
+        assert services[component]["read_only"] and services[component]["healthcheck"]
+    assert not set(("bootstrap", "login", "inference", "training")) & services.keys()
+    for name in ("provision", "onboard", "check", "recovery", "resume"):
+        assert services[name]["profiles"] == ["maintenance"]
+        assert services[name]["logging"]["driver"] == "none"
+
+
+def test_installer_cli_supports_python_310():
+    for path in (ROOT / "scripts").glob("install*.py"):
+        if path.name != "installation_tls.py":
+            ast.parse(path.read_text(), feature_version=(3, 10))
+
+
+def test_distinct_credential_sets_and_keyring(tmp_path):
+    keys = recovery_keys("factory", "owner", "Europe/Moscow")
+    instance = credentials(tmp_path, keys, False)
+    assert instance["org"] == "factory" and instance["phase"] == "new"
+    assert load_keys(tmp_path / "keyring.json") == keys
+    configs = {}
+    for name in ("provision", "probe", "onboard", "api", "worker", "resume", "recovery"):
+        path = tmp_path / name
+        config = json.loads(path.read_text())
+        assert not config.keys() - ALLOWED[name]
+        assert stat.S_IMODE(path.stat().st_mode) == 0o444
+        configs[name] = config
+    assert "RESTORE_DSN" not in configs["recovery"]
+    assert configs["worker"]["WORKER_ORGS"] == "factory"
+    assert "ML_URL" not in configs["api"]
+    assert {k for k, v in configs.items() if keys["mfa"] in v.values()} == {"api"}
+    assert {k for k, v in configs.items() if keys["archive"] in v.values()} == {"recovery"}
+    assert "MIGRATION_URL" not in configs["onboard"] and len(configs["onboard"]) == 2
+    assert "S3_ENDPOINT" not in configs["onboard"]
+    assert configs["probe"]["S3_ENDPOINT"].startswith("https://")
+    assert keys["archive"] != keys["mfa"]
+    target = tmp_path / "new"
+    target.mkdir(mode=0o700)
+    restored = credentials(target, keys, True)
+    assert restored["db"].endswith("_restore") and restored["bucket"].endswith("-restore")
+    assert restored["project"] != instance["project"]
+    assert (target / "db").read_bytes() != (tmp_path / "db").read_bytes()
+    assert json.loads((target / "api").read_text())["MFA_KEY"] == keys["mfa"]
+    (tmp_path / "keyring.json").chmod(0o644)
+    with pytest.raises(ValueError):
+        load_keys(tmp_path / "keyring.json")
+
+
+def test_company_networks():
+    assert networks(None) == {}
+    isolated = networks("10.55.21.0/24")["networks"]
+    assert [network["ipam"]["config"][0]["subnet"] for network in isolated.values()] == [
+        "10.55.21.0/26",
+        "10.55.21.64/26",
+        "10.55.21.128/26",
+    ]
+    for bad in ("8.8.8.0/24", "10.0.0.1/24", "172.15.0.0/24", "192.168.0.0/16", "127.0.0.0/24"):
+        with pytest.raises(ValueError):
+            networks(bad)
+
+
+def test_installation_paths_and_network_restrictions(tmp_path):
+    for unsafe in (ROOT, ROOT / "deploy/secrets", tmp_path / "x:y", tmp_path / "a$b"):
+        with pytest.raises(ValueError):
+            location(unsafe)
+    tmp_path.chmod(0o755)
+    with pytest.raises(ValueError):
+        private(tmp_path)
+    for address in ("0.0.0.0", "10.0.0.2", "::1", "not-an-ip"):
+        with pytest.raises(ValueError):
+            binding(address, 443, None, None, None)
+    for domain in ("bad/host", "bad host", "example.com;quit", "x:8181", ""):
+        with pytest.raises(ValueError):
+            binding("127.0.0.1", 443, domain, tmp_path, tmp_path)
+    for org, login, zone in (("x.y", "a", "UTC"), ("abc", "a/b", "UTC"), ("abc", "a", "not_a_zone")):
+        with pytest.raises(ValueError):
+            recovery_keys(org, login, zone)
+
+
+def test_tls_roots_are_independent_and_key_replacement_is_prechecked(tmp_path):
+    local = binding("127.0.0.1", 18769, None, None, None)
+    pairs = {name: identity(name) for name in ("files", "localhost")}
+    tls_files(tmp_path, local, pairs, None, None, None)
+    assert (tmp_path / "files-key").read_text() != (tmp_path / "site-key").read_text()
+    cert, secret, ca = [tmp_path / ("site-" + suffix) for suffix in ("cert", "key", "ca")]
+    verify_tls(cert, secret, ca, "localhost")
+    with pytest.raises(ssl.SSLCertVerificationError):
+        verify_tls(cert, secret, tmp_path / "files-ca", "localhost")
+    with pytest.raises(ssl.SSLError):
+        verify_tls(cert, tmp_path / "files-key", ca, "localhost")
+    public = binding("0.0.0.0", 443, "purchases.example", cert, secret)
+    with pytest.raises(ssl.SSLCertVerificationError):
+        tls_files(tmp_path, public, pairs, cert, secret, ca)
+    assert cert.read_text() == pairs["localhost"]["cert"]
+    assert secret.read_text() == pairs["localhost"]["key"]
+    assert "purchases.example" not in (tmp_path / "site.conf").read_text()
+
+
+def test_images_pinned_and_missing_volumes_stop_before_creation(tmp_path, monkeypatch):
+    docker = Mock(return_value=b"")
+    monkeypatch.setattr(install_engine, "docker", docker)
+    with pytest.raises(ValueError):
+        pin_images({"web": "latest"})
+    assert not docker.called
+    with pytest.raises(ValueError, match="том"):
+        instance(tmp_path).start_services("db")
+    assert all(call.args[:2] == ("volume", "ls") for call in docker.call_args_list)
+    tags = images()
+    monkeypatch.setattr(install_engine, "image_id", lambda name: "sha256:" + name.split("content-")[-1])
+    assert pin_images(tags) == tags
+    assert sum(c.args[:2] == ("image", "tag") for c in docker.call_args_list) == 5
+
+
+def test_recovery_must_not_overwrite_data_or_bypass_quarantine(tmp_path):
+    app = instance(tmp_path)
+    with pytest.raises(ValueError):
+        archive(app, "backup", tmp_path / "copy")
+    with pytest.raises(ValueError):
+        archive(app, "restore", tmp_path.parent / "test")
+    with pytest.raises(ValueError):
+        resume(app, tmp_path / "none", "test")
+    for phase in ("quarantine", "restoring"):
+        with pytest.raises(ValueError):
+            instance(tmp_path, phase).start()
+
+
+def test_failed_backup_restarts_current_services_without_applying_update(tmp_path, monkeypatch):
+    app = instance(tmp_path)
+    monkeypatch.setattr(Installation, "check", Mock())
+    app.assert_volumes = Mock()
+    app.compose = Mock()
+    monkeypatch.setattr(install_upkeep, "prepare_images", lambda local: images())
+    monkeypatch.setattr(install_upkeep, "archive", Mock(side_effect=RuntimeError("test")))
+    with pytest.raises(RuntimeError):
+        install_upkeep.upgrade(app, tmp_path / "copy", True)
+    assert app.state["phase"] == "ready"
+    assert [call.args[0] for call in app.compose.call_args_list] == ["stop", "start"]
+    assert not (tmp_path / "instance.json").exists()

@@ -14,9 +14,9 @@ from defusedxml.ElementTree import parse
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from scripts.bootstrap import storage
 from scripts.contracts import coverage
 from scripts.lab import generate
+from scripts.storage import storage
 
 
 def compose_file(work: Path) -> Path:

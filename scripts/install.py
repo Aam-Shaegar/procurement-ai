@@ -1,0 +1,157 @@
+import argparse
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from scripts.install_config import (
+    ROOT,
+    binding,
+    credentials,
+    load_keys,
+    location,
+    networks,
+    private,
+    recovery_keys,
+    save,
+    tls_files,
+)
+from scripts.install_engine import Installation, certificates, prepare_images
+from scripts.install_recovery import archive, resume
+from scripts.install_upkeep import renew, upgrade
+
+
+def create(path, args, keys, restore=False):
+    if path.exists():
+        raise ValueError("Каталог занят. Для действующей установки используйте start или status")
+    address = binding(args.listen, args.port, args.domain, args.cert, args.key)
+    override = networks(args.network)
+    if args.ca and address["local"]:
+        raise ValueError("Укажите сертификат и домен для собственной цепочки доверия")
+    images = prepare_images(args.local_images)
+    pairs = certificates(images)
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        folder = Path(temp)
+        state = {**credentials(folder, keys, restore), **address, "images": images}
+        tls_files(folder, state, pairs, args.cert, args.key, args.ca)
+        for file in ("company.yaml", "files.conf"):
+            save(folder, file, (ROOT / "deploy" / file).read_text())
+        if override:
+            save(folder, "networks.json", override)
+        save(folder, "instance.json", state, 0o600)
+        if path.exists():
+            raise ValueError("Установка уже создана")
+        folder.rename(path)
+    print("Сохраните отдельную защищённую копию файла восстановления", path / "keyring.json")
+    print("Потеря этого файла не позволит восстановить архив и вторые факторы")
+
+
+def server_options(parser, renewing=False):
+    parser.add_argument("--listen", default=None if renewing else "127.0.0.1")
+    parser.add_argument("--port", type=int, default=None if renewing else 18769)
+    parser.add_argument("--domain")
+    parser.add_argument("--cert", type=Path)
+    parser.add_argument("--key", type=Path)
+    parser.add_argument("--ca", type=Path)
+    if not renewing:
+        parser.add_argument(
+            "--network",
+            help="Свободный частный диапазон IPv4 /24 по согласованию с администратором сети",
+        )
+        image_option(parser)
+
+
+def image_option(parser):
+    parser.add_argument(
+        "--local-images", action="store_true", help="Использовать проверенные локальные образы"
+    )
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description="Procurement AI для одной компании")
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=Path.home() / ".local/share/procurement-ai",
+        help="Закрытая папка настроек и ключей этой установки",
+    )
+    commands = parser.add_subparsers(dest="action", required=True)
+    init = commands.add_parser("init", help="Подготовить новую компанию и запустить кабинет")
+    server_options(init)
+    init.add_argument("--org", required=True)
+    init.add_argument("--login", default="director")
+    init.add_argument("--zone", default="Europe/Moscow")
+    commands.add_parser("start", help="Запустить или завершить прерванную настройку")
+    commands.add_parser("stop", help="Остановить, сохранив данные и настройки")
+    commands.add_parser("status", help="Состояние компонентов и адрес кабинета")
+    commands.add_parser("check", help="Проверить сервисы, HTTPS, базу и хранилище")
+    commands.add_parser("invite", help="Показать одноразовый код первого владельца на 30 минут")
+    commands.add_parser("backup", help="Создать зашифрованную копию").add_argument("folder", type=Path)
+    commands.add_parser("verify", help="Проверить зашифрованную копию").add_argument(
+        "folder", type=Path
+    )
+    restore = commands.add_parser("restore", help="Восстановить в отдельную новую установку")
+    server_options(restore)
+    restore.add_argument("folder", type=Path)
+    restore.add_argument("--keyring", type=Path, required=True)
+    reopen = commands.add_parser("resume", help="Сверить заказы и открыть восстановленную компанию")
+    reopen.add_argument("--records", type=Path, required=True)
+    reopen.add_argument("--ticket", required=True)
+    server_options(
+        commands.add_parser("renew", help="Заменить сертификаты или адрес кабинета"), renewing=True
+    )
+    update = commands.add_parser("upgrade", help="Создать копию и обновить установку с проверкой")
+    update.add_argument("--backup", required=True, type=Path)
+    image_option(update)
+    return parser.parse_args()
+
+
+def run(args):
+    os.umask(0o077)
+    path = location(args.home)
+    if args.action == "init":
+        create(path, args, recovery_keys(args.org, args.login, args.zone))
+    elif args.action == "restore":
+        private(location(args.folder))
+        create(path, args, load_keys(args.keyring), restore=True)
+    private(path)
+    with (path / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        app = Installation(path, json.loads((path / "instance.json").read_text()))
+        if args.action in ("init", "start"):
+            app.start()
+        elif args.action == "stop":
+            app.compose("stop")
+        elif args.action == "check":
+            app.check()
+        elif args.action == "status":
+            app.compose("ps", "--all")
+            print("Этап", app.state["phase"], "· версия", app.state["release"])
+            app.info()
+        elif args.action == "invite":
+            app.invite()
+        elif args.action in ("backup", "verify"):
+            archive(app, args.action, args.folder)
+        elif args.action == "restore":
+            archive(app, "verify", args.folder)
+            app.provision(empty=True)
+            archive(app, "restore", args.folder)
+        elif args.action == "resume":
+            resume(app, args.records, args.ticket)
+        elif args.action == "renew":
+            renew(app, args)
+        elif args.action == "upgrade":
+            upgrade(app, location(args.backup), args.local_images)
+
+
+if __name__ == "__main__":
+    try:
+        run(arguments())
+    except subprocess.CalledProcessError:
+        sys.exit("Docker не завершил команду. Проверьте сообщения выше и состояние через status")
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit("Установка остановлена. " + str(error))

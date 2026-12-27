@@ -51,7 +51,7 @@ services:
   inference:
     <<: *runtime
     profiles: [inference]
-    image: ${INFERENCE_IMAGE:-procurement-ai-inference:0.1.0-rc.1}
+    image: ${INFERENCE_IMAGE:-procurement-ai-inference:0.2.0-rc.1}
     volumes:
       - ${MODEL_DIR:-/srv/procurement/models}:/models:ro
     secrets:

@@ -16,14 +16,25 @@ docker compose -f deploy/compose.yaml run --rm --no-deps -T login code buyer | p
 
 Остановка `docker compose -f deploy/compose.yaml stop` сохраняет тома. Повторите `up -d --wait --wait-timeout 240` с тем же файлом Compose. Если сотрудник добавлен, исходная семёрка проверяется как подмножество. При неполной инициализации проверьте `ps -a` и `logs bootstrap` локально, восстановите парные тома и оригинальные секреты. Не генерируйте новые ключи для существующей БД. Для чистого прогона используйте отдельный клон, `-p` и другой порт. Не запускайте удаление томов при штатном обновлении.
 
+## Отдельная поставка компании
+
+Для установки с собственными томами и закрытым доступом к БД используйте [инструкцию оператора](company.md). В готовом ZIP образы компонентов закреплены по идентификаторам содержимого. Команда из чистого клона собирает ZIP и записывает SHA-256 в отдельный файл. Применяется Python из окружения разработчика, Docker с Buildx и поддержкой выбранной архитектуры. Путь вывода должен находиться вне публикуемых файлов.
+
+```sh
+.venv/bin/python -m scripts.bundle --platform linux/amd64 --out .local/delivery
+.venv/bin/python -m scripts.bundle --platform linux/arm64 --out .local/delivery
+```
+
+Комплект содержит исходный код коммита, документацию, образы PostgreSQL и S3, backend, web и maintenance. Отдельная утилита обслуживания включает pg_dump и pg_restore из зафиксированного образа PostgreSQL. В комплекте нет ключей, весов модели или баз. Вложенный манифест images.json содержит исходную версию, платформу, идентификаторы пяти образов и хеш images.tar. Перед передачей ещё раз проверьте тип процессора и [тест жизненного цикла](../testing.md). Не передавайте рабочую папку настроек.
+
 ## Сборки
 
 В учебном Compose образ backend собирает один сервис api. Процесс worker использует тот же локальный образ. Перед отдельным запуском worker на новом узле соберите api. Сборка обоих сервисов в один тег одновременно может прервать экспорт образа. Нужен BuildKit с символьными правами COPY. Внутри образа файлы программы доступны сервисному пользователю для чтения даже при исходной umask 077. Секреты в сборку не входят.
 
 ```sh
-for component in web backend training inference
+for component in web backend maintenance training inference
 do
-  docker build -f deploy/Dockerfile --target "$component" -t "procurement-ai-$component:0.1.0-rc.1" .
+  docker build -f deploy/Dockerfile --target "$component" -t "procurement-ai-$component:0.2.0-rc.1" .
 done
 ```
 

@@ -47,7 +47,14 @@ def endpoint(value: str) -> str:
 
 
 def verify(settings: Mapping[str, str]) -> None:
-    for key in ("DATABASE_URL", "MIGRATION_URL", "CONTRACT_DSN", "MONITOR_DSN"):
+    for key in (
+        "DATABASE_URL",
+        "MIGRATION_URL",
+        "CONTRACT_DSN",
+        "MONITOR_DSN",
+        "BACKUP_DSN",
+        "RESTORE_DSN",
+    ):
         if key in settings:
             database_url(settings[key])
     for key in ("S3_ENDPOINT", "ML_URL"):

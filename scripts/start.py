@@ -25,6 +25,9 @@ ALLOWED = {
     "contract": {"CONTRACT_DSN", "APP_ZONE"},
     "inference": {"MODEL_PATH", "MODEL_SHA256", "ML_TOKEN"},
     "probe": CORE | STORAGE,
+    "provision": CORE | STORAGE | {"APP_PASSWORD", "MIGRATION_URL", "SETUP_ID", "SETUP_SECRET"},
+    "recovery": STORAGE | {"BACKUP_KEY", "BACKUP_DSN", "RESTORE_DSN"},
+    "resume": {"RESTORE_DSN"},
     "monitor": {"MONITOR_DSN"},
     "bootstrap": CORE
     | STORAGE
@@ -65,6 +68,9 @@ def main():
         "onboard": ["procurement.onboard"],
         "contract": ["scripts.contract"],
         "probe": ["scripts.probe"],
+        "provision": ["scripts.provision"],
+        "recovery": ["scripts.recovery"],
+        "resume": ["scripts.resume"],
         "monitor": ["scripts.monitor"],
         "code": ["scripts.code", "--file", "/accounts/demo.json"],
     }

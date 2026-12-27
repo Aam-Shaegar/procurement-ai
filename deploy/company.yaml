@@ -1,0 +1,187 @@
+x-log: &logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+x-safe: &safe
+  read_only: true
+  restart: unless-stopped
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=192m
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  pids_limit: 256
+  pull_policy: never
+  logging: *logs
+x-app: &app
+  <<: *safe
+  image: ${PA_BACKEND:?backend}
+  environment:
+    APP_ENV: production
+  networks: [backend]
+  volumes:
+    - socket:/var/run/postgresql:ro
+x-command: &command
+  <<: *app
+  profiles: [maintenance]
+  restart: "no"
+  logging:
+    driver: none
+services:
+  db:
+    image: ${PA_DATABASE:?database}
+    pull_policy: never
+    restart: unless-stopped
+    logging: *logs
+    command: [postgres, -c, "listen_addresses=", -c, "password_encryption=scram-sha-256"]
+    environment:
+      POSTGRES_DB: ${PA_DB_NAME:?dbname}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    network_mode: none
+    security_opt: [no-new-privileges:true]
+    secrets: [db]
+    volumes:
+      - database:/var/lib/postgresql
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "${PA_DB_NAME:?dbname}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  objects:
+    image: ${PA_OBJECTS:?objects}
+    pull_policy: never
+    restart: unless-stopped
+    logging: *logs
+    entrypoint: [weed]
+    command: [mini, -dir=/data, -ip=objects, -ip.bind=0.0.0.0, -s3.port=8333, -s3.config=/run/secrets/objects, -admin.ui=false, -admin.allowInsecureBind=false, -s3.iam=false, -volume.max=64, -master.volumeSizeLimitMB=1024]
+    security_opt: [no-new-privileges:true]
+    networks: [vault]
+    secrets: [objects]
+    volumes: [objects:/data]
+  files:
+    <<: *safe
+    image: ${PA_WEB:?web}
+    volumes:
+      - ./files.conf:/etc/nginx/nginx.conf:ro
+    networks: [vault, backend]
+    secrets: [files-cert, files-key]
+  provision:
+    <<: *command
+    image: ${PA_MAINTENANCE:?maintenance}
+    command: [provision]
+    secrets:
+      - source: provision
+        target: runtime
+      - files-ca
+  onboard:
+    <<: *command
+    network_mode: none
+    networks: []
+    command: [onboard]
+    secrets:
+      - source: onboard
+        target: runtime
+  check:
+    <<: *command
+    command: [probe]
+    secrets:
+      - source: probe
+        target: runtime
+      - files-ca
+  recovery:
+    <<: *command
+    image: ${PA_MAINTENANCE:?maintenance}
+    command: [recovery]
+    secrets:
+      - source: recovery
+        target: runtime
+      - files-ca
+  resume:
+    <<: *command
+    image: ${PA_MAINTENANCE:?maintenance}
+    network_mode: none
+    networks: []
+    command: [resume]
+    secrets:
+      - source: resume
+        target: runtime
+  api:
+    <<: *app
+    secrets:
+      - source: api
+        target: runtime
+      - files-ca
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready',timeout=3)"]
+      interval: 8s
+      timeout: 5s
+      retries: 15
+  worker:
+    <<: *app
+    command: [worker]
+    environment:
+      APP_ENV: production
+      WORKER_HEALTH: "1"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from time import time;from pathlib import Path;raise SystemExit(time()-Path('/tmp/worker-alive').stat().st_mtime>240)"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+    stop_grace_period: 3m
+    secrets:
+      - source: worker
+        target: runtime
+      - files-ca
+  web:
+    <<: *safe
+    image: ${PA_WEB:?web}
+    networks: [backend, ingress]
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - "${PA_PATH:?path}/site.conf:/etc/nginx/cabinet/https.conf:ro"
+    secrets: [site-cert, site-key]
+    ports:
+      - "${PA_LISTEN:?listen}:${PA_PORT:?port}:8443"
+secrets:
+  db:
+    file: "${PA_PATH:?path}/db"
+  objects:
+    file: "${PA_PATH:?path}/objects"
+  files-ca:
+    file: "${PA_PATH:?path}/files-ca"
+  files-key:
+    file: "${PA_PATH:?path}/files-key"
+  files-cert:
+    file: "${PA_PATH:?path}/files-cert"
+  site-cert:
+    file: "${PA_PATH:?path}/site-cert"
+  site-key:
+    file: "${PA_PATH:?path}/site-key"
+  api:
+    file: "${PA_PATH:?path}/api"
+  worker:
+    file: "${PA_PATH:?path}/worker"
+  probe:
+    file: "${PA_PATH:?path}/probe"
+  provision:
+    file: "${PA_PATH:?path}/provision"
+  onboard:
+    file: "${PA_PATH:?path}/onboard"
+  recovery:
+    file: "${PA_PATH:?path}/recovery"
+  resume:
+    file: "${PA_PATH:?path}/resume"
+networks:
+  backend:
+    internal: true
+  vault:
+    internal: true
+  ingress:
+volumes:
+  database:
+  objects:
+  socket:
