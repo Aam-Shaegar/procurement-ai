@@ -74,6 +74,7 @@ export type Summary = {
 };
 export type Head = {
   id: string;
+  pilot_date?: string | null;
   category: string;
   definition: Category | null;
   title: string;

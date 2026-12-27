@@ -229,6 +229,7 @@ class AssortmentInput(Input):
 
 class NewRequest(Input):
     category: CategoryId = "fasteners"
+    pilot_date: date | None = None
     id: Key
     title: Short
     warehouse: Short
@@ -569,6 +570,7 @@ def router(services: Services, secure: bool) -> APIRouter:
             Money(data.budget) if data.budget is not None else None,
             category=data.category,
             definition=definition,
+            pilot_date=data.pilot_date,
         )
         services.requests.create(actor, request, data.title)
         return response({"id": data.id, "revision": 1}, 201)
@@ -576,6 +578,17 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.get("/requests/{request_id}", response_model=view.Workspace)
     def workspace(request_id: Key, actor: Signed):
         return response(services.cabinet.workspace(actor, request_id))
+
+    @api.get("/requests/{request_id}/comparison.xlsx", response_class=Response, responses=WORKBOOK)
+    def comparison(
+        request_id: Key, revision: Annotated[int, Query(gt=0)], scenario: Key, actor: Signed
+    ):
+        data = services.exchange.comparison(actor, request_id, revision, scenario)
+        return Response(
+            data,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=comparison.xlsx"},
+        )
 
     @api.patch("/requests", response_model=dict[str, int], openapi_extra=CHANGE)
     def quantity(data: Quantity, actor: Signed):

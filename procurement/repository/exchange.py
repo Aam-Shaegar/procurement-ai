@@ -1,9 +1,29 @@
 from procurement.domain.types import Actor, Draft, Failure, Receipt, Role
 from procurement.repository.base import body
-from procurement.repository.cabinet import CabinetRepository
+from procurement.repository.cabinet import BASELINE, CabinetRepository
 
 
 class ExchangeRepository(CabinetRepository):
+    def study_inputs(self, request_id: str, revision: int, scenario: str, batches: list[str]) -> dict:
+        info = self.one(
+            """SELECT base.id reference,base.amount baseline,f.digest demand_digest FROM scenarios s
+            JOIN revisions v ON (v.org,v.request_id,v.number)=(s.org,s.request_id,s.revision)
+            JOIN items i ON i.org=v.org AND i.catalog=v.catalog AND i.ordinal=1
+            JOIN files f ON f.org=i.org AND f.id=split_part(i.body->>'source','/',1)"""
+            + BASELINE
+            + " WHERE s.request_id=%s AND s.revision=%s AND s.id=%s",
+            (request_id, revision, scenario),
+        )
+        info["prices"] = self.db.execute(
+            """SELECT payload->'command'->>'digest' digest,payload->'command'->'terms' terms,
+            payload->'command'->'layout' layout,processed,errors FROM jobs
+            WHERE kind='import' AND state='done' AND request_id=%s AND id=ANY(%s)""",
+            (request_id, batches),
+        ).fetchall()
+        if len(info["prices"]) != len(batches):
+            raise Failure("Нет полного набора исходных файлов", 409)
+        return info
+
     def workbook_info(self, request_id: str) -> dict:
         return self.one(
             """SELECT coalesce(q.company_name,o.name) company,q.title,

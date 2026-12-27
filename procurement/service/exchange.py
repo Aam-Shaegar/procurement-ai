@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from procurement.domain.catalog import Assortment, Category
 from procurement.domain.rules import move
+from procurement.domain.study import Study, study
 from procurement.domain.types import Actor, Allocation, Draft, Failure, Phase, Receipt, Revision, Role
 from procurement.service.access import digest, split
 from procurement.service.approval import releasable
@@ -15,6 +16,9 @@ from procurement.service.ports import OrderGateway, Procurement
 
 
 class ExchangeStore(Procurement, Protocol):
+    def study_inputs(
+        self, request_id: str, revision: int, scenario: str, batches: list[str]
+    ) -> dict: ...
     def assortment(self) -> Assortment: ...
     def workbook_info(self, request_id: str) -> dict: ...
     def require_onec(self) -> None: ...
@@ -46,6 +50,7 @@ class OrderInfo:
 
 
 class Spreadsheet(Protocol):
+    def comparison(self, info: OrderInfo, data: Study) -> bytes: ...
     def template(
         self, definition: Category | None, demand: bool, request: Revision | None
     ) -> bytes: ...
@@ -117,6 +122,26 @@ class Exchange:
         if not allowed:
             raise Failure("Лимит обмена исчерпан", 429)
         return member
+
+    def comparison(self, actor: Actor, request_id: str, revision: int, scenario: str) -> bytes:
+        actor.require(Role.MANAGER, Role.BUYER, privileged=True)
+        with self.database.transaction(actor.org) as store:
+            store.check_actor(actor)
+            current = store.load_revision(request_id, revision, True)
+            request = current.revision
+            if not request.pilot_date:
+                raise Failure("Отчёт предназначен для разбора закрытой закупки", 409)
+            policy, result = store.scenario(request_id, revision, scenario)
+            inputs = store.study_inputs(request_id, revision, scenario, list(current.batches.values()))
+            data = study(request, scenario, policy, result, **inputs)
+            info = OrderInfo(request, **store.workbook_info(request_id))
+            store.event(
+                actor.user,
+                "pilot_report",
+                request_id,
+                {"scenario": scenario, "revision": revision, "scope": data.scope},
+            )
+        return self.spreadsheet.comparison(info, data)
 
     def download(
         self,

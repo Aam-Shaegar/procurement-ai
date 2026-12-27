@@ -26,7 +26,7 @@ class CalculateCart:
         accepted = []
         reasons = {}
         for pair in pairs:
-            reason = exclusion(request, lines[pair.code], pair, today)
+            reason = exclusion(request, lines[pair.code], pair, request.pilot_date or today)
             if reason:
                 reasons[f"{pair.code} / {pair.offer.id}"] = reason
             else:

@@ -103,13 +103,18 @@ class SettlementRepository(OperationsRepository):
         )
 
     def observations(self) -> dict:
-        stats = self.one("""SELECT
-         (SELECT count(*) FROM requests) requests,
-         (SELECT count(*) FROM requests WHERE phase='sent') awaiting,
-         (SELECT count(*) FROM (SELECT DISTINCT offer,code FROM reviews) reviewed) manual,
-         (SELECT count(*) FROM (SELECT DISTINCT c.offer,c.code FROM candidates c JOIN jobs j ON j.id=c.batch WHERE j.state='done') known) pairs,
-         (SELECT count(*) FROM (SELECT offer,code FROM reviews GROUP BY offer,code HAVING count(DISTINCT verdict)>1 OR bool_or(verdict='undo')) changed) amended,
-         (SELECT count(*) FROM reviews WHERE verdict='undo') corrections""")
+        stats = self.one("""WITH live AS (
+           SELECT id,phase FROM requests WHERE pilot_date IS NULL
+         ), decisions AS (
+           SELECT offer,code,verdict FROM reviews WHERE request_id IN (SELECT id FROM live)
+         ) SELECT
+         (SELECT count(*) FROM live) requests,
+         (SELECT count(*) FROM live WHERE phase='sent') awaiting,
+         (SELECT count(*) FROM (SELECT DISTINCT offer,code FROM decisions) reviewed) manual,
+         (SELECT count(*) FROM (SELECT DISTINCT c.offer,c.code FROM candidates c JOIN jobs j ON j.id=c.batch
+           WHERE j.state='done' AND j.request_id IN (SELECT id FROM live)) known) pairs,
+         (SELECT count(*) FROM (SELECT offer,code FROM decisions GROUP BY offer,code HAVING count(DISTINCT verdict)>1 OR bool_or(verdict='undo')) changed) amended,
+         (SELECT count(*) FROM decisions WHERE verdict='undo') corrections""")
         stats["orders"] = self.closed_orders(date.min, date.max)
         return stats
 

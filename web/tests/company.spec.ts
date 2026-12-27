@@ -514,17 +514,17 @@ test("Собственная категория от настройки до п�
       mimeType: "text/csv",
       buffer: Buffer.from(data),
     });
-  await upload(
-    "Код;Наименование;Единица;Количество;Сечение, мм²;Материал;Изоляция\nC-2;Кабель силовой;м;100;2.5;Медь;ПВХ\n",
-  );
+  const original =
+    "Код;Наименование;Единица;Количество;Сечение, мм²;Материал;Изоляция\nC-2;Кабель силовой;м;100;2.5;Медь;ПВХ\n";
+  await upload(original);
   await dialog.getByRole("button", { name: "Создать заявку" }).click();
   await buyer.getByRole("heading", { name: "Прайсы поставщиков" }).waitFor();
   const price = buyer.waitForEvent("download");
   await buyer.getByRole("button", { name: "Скачать бланк прайса" }).click();
   expect(await (await price).failure()).toBeNull();
-  await upload(
-    "Код заказчика;Артикул;Название;Единица;Фасовка;Цена;Остаток;Сечение, мм²;Материал;Изоляция\nC-2;CU-100;Кабель медный;м;100;2100;5;2.5;Медь;ПВХ\nC-2;AL-100;Кабель алюминиевый;м;100;900;7;2.5;Алюминий;ПВХ\n",
-  );
+  const offer =
+    "Код заказчика;Артикул;Название;Единица;Фасовка;Цена;Остаток;Сечение, мм²;Материал;Изоляция\nC-2;CU-100;Кабель медный;м;100;2100;5;2.5;Медь;ПВХ\nC-2;AL-100;Кабель алюминиевый;м;100;900;7;2.5;Алюминий;ПВХ\n";
+  await upload(offer);
   await expect(
     buyer.getByLabel("Назначение колонки 10", { exact: true }),
   ).toHaveValue("field_3");
@@ -636,6 +636,71 @@ test("Собственная категория от настройки до п�
     buyer.getByRole("table", { name: "План и факт по месяцам" }),
   ).toBeVisible();
   await capture(buyer, "report-wide");
+  await buyer.goto("/#/queue");
+  await buyer.getByRole("button", { name: "Новая заявка" }).click();
+  await dialog.getByLabel("Разбор закрытой закупки").check();
+  await dialog.getByLabel("Номер заявки").fill("W-02");
+  await dialog
+    .getByLabel("Название", { exact: true })
+    .fill("Контрольная закупка кабеля");
+  await dialog.getByLabel("Поставщики по приоритету").fill("Север");
+  await expect(dialog.getByLabel("Исходный срок поставки")).toHaveValue("");
+  await dialog.getByLabel("Исходный срок поставки").fill("2022-10-31");
+  await dialog.getByLabel("Дата сравнения цен").fill("2022-10-10");
+  await upload(original);
+  await dialog.getByRole("button", { name: "Начать разбор" }).click();
+  await expect(buyer.getByText(/Разбор закрытой закупки на/)).toBeVisible();
+  await expect(buyer.getByRole("button", { name: "Согласование" })).toHaveCount(
+    0,
+  );
+  await upload(offer);
+  await expect(buyer.getByLabel("Цена действует до")).toHaveValue("");
+  await buyer.getByLabel("Цена действует до").fill("2022-10-10");
+  await buyer.getByLabel("Прибытие на склад").fill("2022-10-30");
+  await buyer.getByLabel("Доставка за заказ").fill("0");
+  await buyer.getByRole("button", { name: "Начать импорт" }).click();
+  await expect(buyer.getByText("Готово", { exact: true })).toBeVisible();
+  await buyer.getByRole("button", { name: "Матрица цен", exact: true }).click();
+  await buyer.getByRole("button", { name: /CU-100/ }).click();
+  await dialog
+    .getByLabel("Обоснование решения")
+    .fill("Проверен архивный прайс");
+  await dialog
+    .getByRole("button", { name: "Подтвердить", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await buyer.getByRole("button", { name: "Рассчитать", exact: true }).click();
+  await dialog.getByLabel("Цель расчёта").selectOption("current");
+  await dialog.getByRole("button", { name: "Рассчитать", exact: true }).click();
+  await expect(
+    buyer.getByRole("button", { name: /Скачать разбор/ }),
+  ).toBeVisible();
+  await buyer.getByRole("button", { name: "Новый расчёт" }).click();
+  await dialog.getByRole("button", { name: "Рассчитать", exact: true }).click();
+  const report = buyer.getByRole("button", {
+    name: "Скачать разбор · Минимум стоимости",
+  });
+  await expect(report).toBeEnabled();
+  await expect(buyer.getByRole("button", { name: /Передать/ })).toHaveCount(0);
+  const study = buyer.waitForEvent("download");
+  await report.click();
+  expect((await study).suggestedFilename()).toContain("Разбор-W-02");
+  expect(await (await study).failure()).toBeNull();
+  await buyer.goto("/#/approval/W-02");
+  await expect(
+    buyer.getByRole("heading", { name: "Сценарии разбора" }),
+  ).toBeVisible();
+  await expect(
+    buyer.getByRole("button", { name: "Ссылка для согласования" }),
+  ).toHaveCount(0);
+  await expect(buyer.locator(".toast")).toHaveCount(0);
+  await capture(buyer, "study");
+  await lead.goto("/#/queue");
+  await lead.getByRole("button", { name: /Разбор · / }).click();
+  await expect(
+    lead.getByRole("heading", { name: "Сценарии разбора" }),
+  ).toBeVisible();
+  await capture(lead, "study-mobile");
   for (const page of [buyer, lead]) {
     expect(
       await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),

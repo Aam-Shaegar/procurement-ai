@@ -111,6 +111,7 @@ class Summary(TypedDict):
 
 class Header(TypedDict):
     id: str
+    pilot_date: NotRequired[date | None]
     warehouse_name: NotRequired[str | None]
     warehouse_division: NotRequired[str | None]
     category: NotRequired[str]

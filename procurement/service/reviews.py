@@ -63,7 +63,8 @@ class ReviewService:
                 raise Failure("Нет такой позиции", 404)
             pairs = store.line_pairs(snapshot, [code])
             custom = isinstance(line.spec, CatalogSpec)
-            if custom:
+            historical = snapshot.revision.pilot_date is not None
+            if custom or historical:
                 selected = sorted(
                     pairs,
                     key=lambda p: (
@@ -83,7 +84,11 @@ class ReviewService:
                     raise Failure("Нет такой пары в текущем снимке", 404)
                 selected[-1] = requested
             evidence = store.evidence(request_id, code, [p.offer.id for p in selected])
-            history = store.history_prices(request_id, snapshot.revision.warehouse, line)
+            history = (
+                {}
+                if historical
+                else store.history_prices(request_id, snapshot.revision.warehouse, line)
+            )
         evidence["prices"] = {
             p.offer.id: compare(p.offer.cost(1).amount / p.offer.pack, history.get(p.offer.pack, []))
             for p in selected
@@ -94,10 +99,12 @@ class ReviewService:
         if custom:
             evidence["rules"] = CATALOG_RULES
             model, scores = CATALOG_RULES, {}
+        elif historical:
+            model, scores = evidence["rules"], {}
         else:
             model, scores = self.ranker.score(line, [p.offer for p in selected])
         elapsed = round((monotonic() - started) * 1000, 3)
-        mode = "rules" if custom else "shadow" if scores else model
+        mode = "rules" if custom or historical else "shadow" if scores else model
         original = [p.offer.id for p in selected]
         ticket = None
         if scores and self.trial and self.trial.includes(actor.org, model, datetime.now(UTC)):
@@ -120,6 +127,7 @@ class ReviewService:
                     "catalog": snapshot.catalog,
                     "before": original,
                     "shown": [p.offer.id for p in selected],
+                    "historical": historical,
                     "ticket": ticket,
                 },
             )

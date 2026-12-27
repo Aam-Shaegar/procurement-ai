@@ -2,6 +2,7 @@ import hashlib
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Protocol
 
 from procurement.domain.catalog import Assortment, Category
@@ -35,7 +36,7 @@ class ImportStore(RequestRepository, Protocol):
     ) -> dict: ...
     def file(self, file_id: str) -> dict: ...
     def assortment(self) -> Assortment: ...
-    def request_definition(self, request_id: str) -> Category | None: ...
+    def import_profile(self, request_id: str) -> tuple[Category | None, date | None]: ...
     def template(self, supplier: str, category: str = "fasteners") -> dict | None: ...
     def queue_import(
         self, actor: Actor, command: ImportCommand, headers: list[str], template_version: int
@@ -122,10 +123,16 @@ class Imports:
             page = next((s for s in file["preview"] if s["sheet"] == command.layout.sheet), None)
             if not page:
                 raise Failure("Лист не найден")
-            definition = store.request_definition(command.request_id)
+            definition, pilot_date = store.import_profile(command.request_id)
+            if pilot_date and command.terms.arrival < pilot_date:
+                raise Failure("Дата поставки не может быть раньше даты сравнения цен")
             headers = validate_layout(command.layout, page["sample"], definition=definition)
-            template = store.template(
-                command.terms.supplier, definition.code if definition else "fasteners"
+            template = (
+                None
+                if pilot_date
+                else store.template(
+                    command.terms.supplier, definition.code if definition else "fasteners"
+                )
             )
             if (
                 template
@@ -174,7 +181,9 @@ class ImportWorker:
             snapshot = store.current(command.request_id)
             editable(snapshot, supplier)
             definition = snapshot.revision.definition
-            identities = [] if definition else store.identities(supplier)
+            identities = (
+                [] if definition or snapshot.revision.pilot_date else store.identities(supplier)
+            )
         if snapshot.catalog != job.catalog:
             raise Failure("Изменился каталог. Повторите импорт", 409)
         layout = command.layout

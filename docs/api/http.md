@@ -11,6 +11,7 @@
 | /v1/files, /v1/imports | Оператор или закупщик. Multipart file → preview, id, digest. Шапка от 1, колонка от 0. Повтор по контрольной сумме и условиям |
 | /v1/templates, /v1/templates.xlsx | GET схемы по supplier и category. В XLSX передайте category, demand=true для потребности. Для прайса с позициями передайте также request_id и revision |
 | /v1/requests, /v1/requests/{id}/matrix | Участники процесса. Создаёт и меняет количество закупщик, повторный id даёт 409 |
+| /v1/requests/{id}/comparison.xlsx | GET закупщика или руководителя с revision и scenario для актуальной версии разбора. Ответ XLSX. Конфликт 409 для рабочей заявки или устаревшей версии |
 | /v1/matches, /v1/reviews | Просмотр закупщиком, экспертом и руководителем. Меняет только эксперт. Допуск привязан к актуальной версии |
 | /v1/scenarios | Закупщик. Уникальный key в организации. При повторе с другим телом 409 |
 | /v1/jobs/{id} | Состояние и ошибки. Автор управляет cancel и retry. Поддержка получает только служебные поля |
@@ -28,6 +29,8 @@
 | /v1/settings/warehouse | PUT владельца с config_version, warehouse (id, name, division), active и preferred. Для новой записи нужен create=true. Изменение по коду без create требует существующего склада. Ответ 204 |
 | /v1/settings/company | PUT владельца с name, config_version, onec, restricted, suppliers и policy. Ответ 204. Конфликт возвращает 409 с номером версии current |
 | /v1/settings/assortment | PUT владельца с config_version, categories, active и default. При успехе 204. Изменять описание ранее созданной категории нельзя |
+
+Для [разбора закрытой закупки](../user/study.md) в POST /v1/requests укажите необязательное поле pilot_date в формате ГГГГ-ММ-ДД. Допустима дата с 1900-01-01 по текущий день в APP_ZONE и не позже due. Отсутствие поля или null создаёт рабочую заявку. Дата доступна в очереди и карточке. Разбор не меняет шаблоны, его успешный импорт возвращает template=0. Передача на согласование и заказ запрещены.
 
 В [отчёте за период](../user/settlement.md) поле month указывает первое число месяца, суммы ограничены границами start и end. Общие расходы actual включают все завершённые заявки. baseline, matched_actual и savings относятся к сопоставимым заявкам и равны null при их отсутствии. Число заявок completed равно сумме comparable, without_baseline и different_volume. Реестр по месяцам использует те же правила, что и totals. Уточнения пересчитывают исходный месяц первого закрытия.
 

@@ -359,9 +359,11 @@ function Queue({
                         className="link"
                         onClick={() =>
                           go(
-                            has(user, "manager", "accountant")
-                              ? "approval"
-                              : "matrix",
+                            r.pilot_date && has(user, "manager", "accountant")
+                              ? "scenarios"
+                              : has(user, "manager", "accountant")
+                                ? "approval"
+                                : "matrix",
                             r.id,
                           )
                         }
@@ -373,6 +375,11 @@ function Queue({
                           {r.title}
                         </b>
                         <Metadata request={r} />
+                        {r.pilot_date && (
+                          <small className="historical-label">
+                            Разбор · {day(r.pilot_date)}
+                          </small>
+                        )}
                       </button>
                     </td>
                     <td>
@@ -481,6 +488,20 @@ function WorkspaceView({ page, ctx }: { page: string; ctx: Context }) {
           )}
         </div>
       </div>
+      {h.pilot_date && (
+        <section className="notice historical-notice">
+          <div>
+            <b>Разбор закрытой закупки на {day(h.pilot_date)}</b>
+            <div>
+              Согласование и заказ отключены. Результат исключён из показателей
+              закупок.
+            </div>
+          </div>
+          {page !== "scenarios" && (
+            <button onClick={() => go("scenarios")}>К расчётам</button>
+          )}
+        </section>
+      )}
       {page === "matrix" && (
         <>
           <SummaryCards ctx={ctx} />
@@ -539,6 +560,10 @@ function Dashboard({
   if (has(user, "owner", "support"))
     base.push(["support", "Задания", PackageOpen]);
   base.push(["security", "Мой профиль", ShieldCheck]);
+  const [, route, rawId] = hash.split("/");
+  const id = rawId && !/%(?![a-f0-9]{2})/i.test(rawId) ? safeId(rawId) : "";
+  const historical = work?.request.id === id && !!work.request.pilot_date;
+  const rawPage = historical && route === "approval" ? "scenarios" : route;
   const pages: NavItem[] = read
     ? [
         ["matrix", "Матрица цен", Columns3],
@@ -549,11 +574,11 @@ function Dashboard({
           ? [["review", "Соответствия", ClipboardCheck] as NavItem]
           : []),
         ["scenarios", "Сценарии", ChartNoAxesCombined],
-        ["approval", "Согласование", FileCheck2],
+        ...(historical
+          ? []
+          : [["approval", "Согласование", FileCheck2] as NavItem]),
       ]
     : [];
-  const [, rawPage, rawId] = hash.split("/");
-  const id = rawId && !/%(?![a-f0-9]{2})/i.test(rawId) ? safeId(rawId) : "";
   const page =
     ([...base, ...(id ? pages : [])].some(([key]) => key === rawPage)
       ? rawPage

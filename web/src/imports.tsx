@@ -74,6 +74,8 @@ function suggested(
 }
 
 export function FileForm({ user, ctx, created, initial }: ImportProps) {
+  const [pilot, selectPilot] = useState(false);
+  const historical = ctx ? Boolean(ctx.work.request.pilot_date) : pilot;
   const [picked, chooseCategory] = useState(
     user.assortment?.default ?? "fasteners",
   );
@@ -117,7 +119,9 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
   const [template, setTemplate] = useState<Template>();
   const layout = manual ?? (page && suggested(page, template));
   const [accept, setAccept] = useState(false);
-  const preset = user.preferences?.suppliers.find((v) => v.name === supplier);
+  const preset = historical
+    ? undefined
+    : user.preferences?.suppliers.find((v) => v.name === supplier);
   const [confirm, setConfirm] = useState(false);
   const [success, inform] = useState("");
   const headers = page?.sample[(layout?.header || 1) - 1] || [];
@@ -142,7 +146,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
   }
   useEffect(() => {
     const ctrl = new AbortController();
-    if (supplier)
+    if (supplier && !historical)
       api<Template | null>(
         "/templates?" + new URLSearchParams({ supplier, category }),
         "GET",
@@ -156,7 +160,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
           if (!ctrl.signal.aborted) setError(e.message);
         });
     return () => ctrl.abort();
-  }, [supplier, category]);
+  }, [supplier, category, historical]);
   const upload = async (data: File) => {
     const form = new FormData();
     form.append("file", data);
@@ -224,6 +228,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
           title: form.get("title"),
           warehouse: form.get("warehouse"),
           due: form.get("due"),
+          pilot_date: form.get("pilot_date") || null,
           suppliers,
           budget: form.get("budget") || null,
           file_id: file.id,
@@ -248,6 +253,24 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
     >
       {!ctx && (
         <div className="formgrid">
+          <div className="grid-full">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={pilot}
+                disabled={busy}
+                onChange={(e) => selectPilot(e.target.checked)}
+              />
+              Разбор закрытой закупки
+            </label>
+            {pilot && (
+              <p className="notice">
+                Сверим цены на исходную дату. Согласование и заказ отключены.
+                Загруженные прайсы входят в расход строк. Режим нельзя изменить
+                после создания.
+              </p>
+            )}
+          </div>
           <label>
             Номер заявки
             <input
@@ -282,9 +305,21 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
             </select>
           </label>
           <label>
-            Срок поставки
-            <input type="date" name="due" required defaultValue={future(14)} />
+            {pilot ? "Исходный срок поставки" : "Срок поставки"}
+            <input
+              type="date"
+              name="due"
+              key={String(pilot)}
+              required
+              defaultValue={pilot ? "" : future(14)}
+            />
           </label>
+          {pilot && (
+            <label>
+              Дата сравнения цен
+              <input type="date" min="1900-01-01" name="pilot_date" required />
+            </label>
+          )}
           <label>
             Бюджет, ₽
             <input
@@ -527,7 +562,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                     type="date"
                     name="valid"
                     required
-                    defaultValue={ctx.work.request.due}
+                    defaultValue={historical ? "" : ctx.work.request.due}
                   />
                 </label>
                 <label>
@@ -535,14 +570,21 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                   <input
                     type="date"
                     name="arrival"
+                    min={ctx.work.request.pilot_date ?? undefined}
                     required
-                    defaultValue={ctx.work.request.due}
+                    defaultValue={historical ? "" : ctx.work.request.due}
                   />
                 </label>
                 {preset && (
                   <p className="muted grid-full">
                     Условия взяты из справочника. Сверьте их с этим прайсом
                     перед загрузкой.
+                  </p>
+                )}
+                {historical && (
+                  <p className="muted grid-full">
+                    Введите условия из исходного предложения. Этот импорт не
+                    изменит рабочий шаблон поставщика.
                   </p>
                 )}
                 <SupplierFields supplier={preset} />
@@ -574,7 +616,11 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
               }
             >
               <ArrowUpFromLine />
-              {ctx ? "Начать импорт" : "Создать заявку"}
+              {ctx
+                ? "Начать импорт"
+                : pilot
+                  ? "Начать разбор"
+                  : "Создать заявку"}
             </button>
           </>
         )

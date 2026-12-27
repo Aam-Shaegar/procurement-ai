@@ -5,7 +5,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from procurement.adapters.study import comparison
 from procurement.domain.catalog import CatalogSpec, Category
+from procurement.domain.study import Study
 from procurement.domain.types import Allocation, Revision
 from procurement.service.exchange import OrderInfo
 
@@ -27,6 +29,9 @@ def title_row(sheet, headers: list[str]):
 
 
 class WorkbookExport:
+    def comparison(self, info: OrderInfo, data: Study) -> bytes:
+        return comparison(info, data)
+
     def template(self, definition: Category | None, demand: bool, request: Revision | None) -> bytes:
         book = Workbook()
         sheet = book.active

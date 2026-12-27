@@ -736,3 +736,25 @@ aside .drawer-close {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.historical-notice {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.historical-notice,
+.historical-hint,
+.historical-label {
+  background: #eaf2ff;
+  color: #224e80;
+}
+.historical-hint {
+  margin: 0 20px 16px;
+}
+.historical-label {
+  display: inline-block;
+  padding: 3px 8px;
+  margin-top: 5px;
+  border-radius: 6px;
+  font-size: 12px;
+}

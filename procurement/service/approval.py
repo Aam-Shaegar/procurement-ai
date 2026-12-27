@@ -9,6 +9,8 @@ from procurement.service.ports import ApprovalCommand, Procurement, Snapshot, Tr
 
 def releasable(store: Procurement, snapshot: Snapshot, scenario: str, today: date):
     request = snapshot.revision
+    if request.pilot_date:
+        raise Failure("Разбор закрытой закупки нельзя согласовать или передать в заказ", 409)
     policy, result = store.scenario(request.id, request.number, scenario)
     if result.status not in {"optimal", "feasible", "current"} or result.uncovered or not result.rows:
         raise Failure("Нужна полная проверенная корзина", 409)

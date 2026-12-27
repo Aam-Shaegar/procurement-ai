@@ -44,6 +44,8 @@ class Requests(CompanyRepository):
         return catalog
 
     def create(self, request: Revision, title: str) -> None:
+        if request.pilot_date and request.pilot_date > self.one("SELECT current_date today")["today"]:
+            raise Failure("Для разбора закрытой закупки выберите дату не позже сегодняшнего дня")
         location = self.db.execute(
             "SELECT name,division FROM warehouses WHERE id=%s AND active FOR SHARE",
             (request.warehouse,),
@@ -52,8 +54,8 @@ class Requests(CompanyRepository):
             raise Failure("Укажите действующий склад своей организации")
         inserted = self.db.execute(
             """INSERT INTO requests(id,title,author,warehouse,number,phase,category,definition,
-            company_name,warehouse_name,warehouse_division)
-            VALUES(%s,%s,%s,%s,1,'import',%s,%s,(SELECT name FROM organizations),%s,%s)
+            company_name,warehouse_name,warehouse_division,pilot_date)
+            VALUES(%s,%s,%s,%s,1,'import',%s,%s,(SELECT name FROM organizations),%s,%s,%s)
             ON CONFLICT DO NOTHING""",
             (
                 request.id,
@@ -64,6 +66,7 @@ class Requests(CompanyRepository):
                 body(request.definition) if request.definition else None,
                 location["name"],
                 location["division"],
+                request.pilot_date,
             ),
         )
         if not inserted.rowcount:
@@ -131,6 +134,7 @@ class Requests(CompanyRepository):
             Money(row["budget"]) if row["budget"] is not None else None,
             category=row["category"],
             definition=DEFINITION.validate_python(row["definition"]) if row["definition"] else None,
+            pilot_date=row["pilot_date"],
         )
         return Snapshot(
             request,

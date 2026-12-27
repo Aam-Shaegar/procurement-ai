@@ -77,7 +77,7 @@ class ReviewRepository(ImportRepository):
     ) -> None:
         self.event(
             actor.user,
-            "prediction",
+            "pilot_matches" if monitoring.get("historical") else "prediction",
             request_id,
             {
                 "revision": revision,
@@ -111,7 +111,7 @@ class ReviewRepository(ImportRepository):
                 "INSERT INTO reviews(request_id,revision,code,offer,verdict,note,actor) VALUES(%s,%s,%s,%s,%s,%s,%s)",
                 (old.id, changed.number, line.code, offer.id, choice.verdict, choice.note, actor.user),
             )
-            if isinstance(line.spec, CatalogSpec):
+            if old.pilot_date or isinstance(line.spec, CatalogSpec):
                 continue
             link = (line.code, body(line.spec), offer.supplier, offer.sku)
             if choice.verdict == Verdict.EXACT:

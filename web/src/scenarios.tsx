@@ -7,6 +7,7 @@ import {
   Check,
   ChevronRight,
   Clock3,
+  Download,
   Info,
   Send,
   Undo2,
@@ -22,6 +23,7 @@ import {
   qty,
   unit,
   rub,
+  saveWorkbook,
   version,
   waitForJob,
   when,
@@ -75,15 +77,25 @@ export function SummaryCards({ ctx }: { ctx: Context }) {
             : "Нужен расчёт корзины"}
         </small>
       </article>
-      <article className="savings">
-        <span>Плановая экономия</span>
-        <strong>{saved !== null ? rub(saved) : "—"}</strong>
-        <small>
-          {current
-            ? "К варианту за " + rub(current)
-            : "Нужен сопоставимый текущий вариант"}
-        </small>
-      </article>
+      {request.pilot_date ? (
+        <article className="savings">
+          <span>Вариант по приоритету</span>
+          <strong>{current ? rub(current) : "—"}</strong>
+          <small>
+            {current ? "Сравнение в отчёте Excel" : "Рассчитайте по приоритету"}
+          </small>
+        </article>
+      ) : (
+        <article className="savings">
+          <span>Плановая экономия</span>
+          <strong>{saved !== null ? rub(saved) : "—"}</strong>
+          <small>
+            {current
+              ? "К варианту за " + rub(current)
+              : "Нужен сопоставимый текущий вариант"}
+          </small>
+        </article>
+      )}
       <button className="kpi" onClick={() => go("review")}>
         <span>Спорные позиции</span>
         <strong>{qty(summary.disputed)}</strong>
@@ -126,7 +138,9 @@ export function CalculatorDialog({
         }}
       >
         <PolicyFields
-          policy={ctx.user.preferences?.policy}
+          policy={
+            work.request.pilot_date ? undefined : ctx.user.preferences?.policy
+          }
           unit={unit(work.request)}
         />
         <p className="notice">
@@ -303,7 +317,36 @@ export function Scenarios({
   const [detail, show] = useState<Result>();
   const [submit, choose] = useState<Result>();
   const [calculator, calculate] = useState(false);
-  const can = has(user, "buyer") && work.request.phase === "ready";
+  const historical = !!work.request.pilot_date;
+  const can =
+    !historical && has(user, "buyer") && work.request.phase === "ready";
+  const report = historical && has(user, "buyer", "manager");
+  function download(result: Result) {
+    const query = new URLSearchParams({
+      revision: String(result.revision),
+      scenario: result.id,
+    });
+    const id = work.request.id;
+    return (
+      <button
+        disabled={ctx.busy}
+        aria-label={"Скачать разбор · " + scenarioName(result)}
+        onClick={() =>
+          ctx.run(() =>
+            saveWorkbook(
+              "/requests/" +
+                encodeURIComponent(id) +
+                "/comparison.xlsx?" +
+                query,
+              "Разбор-" + id + "-" + result.id,
+            ),
+          )
+        }
+      >
+        <Download /> Отчёт
+      </button>
+    );
+  }
   const selected = best(work);
   const all = work.scenarios.filter((s) => s.revision === work.request.number);
   const amounts = all.filter(allowed).map((r) => Number(r.body.total.amount));
@@ -328,7 +371,7 @@ export function Scenarios({
       <section className="card">
         <div className="blockhead">
           <div>
-            <h2>Сценарии заказа</h2>
+            <h2>{historical ? "Сценарии разбора" : "Сценарии заказа"}</h2>
             <p>
               {work.request.budget
                 ? "Бюджет " + rub(work.request.budget)
@@ -350,6 +393,13 @@ export function Scenarios({
             )
           )}
         </div>
+        {report && !compact && (
+          <div className="notice historical-hint">
+            Чтобы увидеть разницу в Excel, рассчитайте «Текущий вариант» по
+            приоритету поставщиков и второй вариант с теми же условиями. Нужны
+            все прайсы без ошибок и полная стоимость всех позиций.
+          </div>
+        )}
         {rows.length ? (
           rows.map((r) => (
             <div
@@ -385,7 +435,9 @@ export function Scenarios({
               ) : (
                 <span className="warning">Срок истёк</span>
               )}
-              {can && allowed(r) && !compact ? (
+              {report && !compact ? (
+                download(r)
+              ) : can && allowed(r) && !compact ? (
                 <button
                   aria-label={"Передать " + scenarioName(r)}
                   onClick={() => choose(r)}
@@ -431,6 +483,9 @@ export function Scenarios({
           <div className="modalbody stack">
             <State name={detail.body.status} />
             <Details result={detail} measure={unit(work.request)} />
+            {report &&
+              detail.revision === work.request.number &&
+              download(detail)}
             {can &&
               allowed(detail) &&
               detail.revision === work.request.number && (

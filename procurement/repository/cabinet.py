@@ -8,7 +8,9 @@ from procurement.repository.requests import LINES, OFFERS
 BASELINE = """ LEFT JOIN LATERAL (
      SELECT c.id,(c.body->'total'->>'amount')::numeric amount FROM scenarios c
      WHERE c.org=s.org AND c.request_id=s.request_id AND c.revision=s.revision
-      AND c.created::date=s.created::date AND c.policy->>'objective'='current'
+      AND (c.created::date=s.created::date OR EXISTS (
+          SELECT 1 FROM requests z WHERE (z.org,z.id)=(s.org,s.request_id) AND z.pilot_date IS NOT NULL
+      )) AND c.policy->>'objective'='current'
       AND (c.policy-'objective'-'seconds'-'penalty')=(s.policy-'objective'-'seconds'-'penalty')
       AND (c.policy->>'penalty')::numeric=(s.policy->>'penalty')::numeric
       AND c.body->>'status'='current' AND c.body->'uncovered'='{}'::jsonb
@@ -26,8 +28,8 @@ SUMMARY = """WITH matrix AS (
    count(*) FILTER(WHERE expired) AS expired
    FROM (
      SELECT coalesce(l.verdict,c.verdict) AS verdict, o.body->'price'->>'amount' AS amount,
-     (o.body->>'valid')::date < current_date AS expired,
-     current_date<=%(due)s AND (o.body->>'arrival')::date<=%(due)s AS on_time,
+     (o.body->>'valid')::date < coalesce(%(pilot_date)s::date,current_date) AS expired,
+     coalesce(%(pilot_date)s::date,current_date)<=%(due)s AND (o.body->>'arrival')::date<=%(due)s AS on_time,
      (o.body->>'stock')::int / (o.body->>'step')::int * (o.body->>'step')::int
         >= (o.body->>'minimum')::int AS in_stock,
      o.body->'price'->>'currency' AS currency
@@ -48,6 +50,7 @@ def parameters(head):
         "id": head["id"],
         "rev": head["number"],
         "due": head["due"],
+        "pilot_date": head.get("pilot_date"),
         "catalog": head["catalog"],
         "batches": list(head["batches"].values()),
     }
@@ -74,7 +77,7 @@ class CabinetRepository(AccessRepository):
     def queue(self, login: str, warehouse: str, phase: str, search: str, offset: int) -> list[dict]:
         rows = self.db.execute(
             """SELECT q.id,q.title,q.author,q.warehouse,q.warehouse_name,q.warehouse_division,
-        q.phase,q.number,q.updated,q.category,q.definition,r.due,r.batches,r.catalog,
+        q.phase,q.number,q.updated,q.category,q.definition,q.pilot_date,r.due,r.batches,r.catalog,
         (s.updated IS NULL OR s.updated<q.updated) unread FROM requests q
         JOIN revisions r ON (q.org,q.id,q.number)=(r.org,r.request_id,r.number)
         LEFT JOIN seen s ON (q.org,q.id)=(s.org,s.request_id) AND s.login=%s
@@ -110,11 +113,12 @@ class CabinetRepository(AccessRepository):
              SELECT * FROM scenarios WHERE request_id=%s ORDER BY (id=%s) DESC,created DESC,id LIMIT 30
             )
             SELECT s.id,s.revision,s.policy,s.body,s.creator,s.created,base.id reference_scenario,base.amount baseline,
-            v.due>=current_date AND NOT EXISTS (
+            v.due>=coalesce(q.pilot_date,current_date) AND NOT EXISTS (
               SELECT 1 FROM jsonb_array_elements(s.body->'rows') line JOIN offers o ON o.org=s.org AND o.id=line->>'offer'
-              WHERE (o.body->>'valid')::date<current_date
+              WHERE (o.body->>'valid')::date<coalesce(q.pilot_date,current_date)
             ) active
-            FROM recent s JOIN revisions v ON (v.org,v.request_id,v.number)=(s.org,s.request_id,s.revision)"""
+            FROM recent s JOIN revisions v ON (v.org,v.request_id,v.number)=(s.org,s.request_id,s.revision)
+            JOIN requests q ON (q.org,q.id)=(s.org,s.request_id)"""
             + BASELINE
             + " ORDER BY (s.id=%s) DESC,s.created DESC,s.id",
             (request_id, head["selected"], head["selected"]),

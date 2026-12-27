@@ -1,6 +1,7 @@
 import hashlib
 import json
 from dataclasses import replace
+from datetime import date
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
@@ -35,9 +36,10 @@ class ImportRepository(Requests, Accounts):
     def file(self, file_id: str) -> dict:
         return self.one("SELECT * FROM files WHERE id=%s", (file_id,))
 
-    def request_definition(self, request_id: str) -> Category | None:
-        row = self.one("SELECT definition FROM requests WHERE id=%s", (request_id,))
-        return DEFINITION.validate_python(row["definition"]) if row["definition"] else None
+    def import_profile(self, request_id: str) -> tuple[Category | None, date | None]:
+        row = self.one("SELECT definition,pilot_date FROM requests WHERE id=%s", (request_id,))
+        definition = DEFINITION.validate_python(row["definition"]) if row["definition"] else None
+        return definition, row["pilot_date"]
 
     def template(self, supplier: str, category: str = "fasteners") -> dict | None:
         return self.db.execute(
@@ -206,15 +208,8 @@ class ImportRepository(Requests, Accounts):
                 row["actor"], "job_failed", row["request_id"], {"job": key, "status": error.status}
             )
 
-    def complete_import(self, job: Job, current: Snapshot) -> None:
-        row = self.one(
-            "SELECT * FROM jobs WHERE id=%s AND state='running' AND attempt=%s FOR UPDATE",
-            (job.id, job.attempt),
-        )
+    def register_template(self, job: Job, current: Snapshot, row: dict) -> int:
         supplier = job.command.terms.supplier
-        if current.batches.get(supplier) != row["payload"]["previous"]:
-            raise Failure("Другой прайс поставщика уже заменил исходный", 409)
-        self.account_usage(job.id, job.actor, row["processed"], row["errors"])
         self.db.execute("SELECT pg_advisory_xact_lock(hashtext(tenant()),hashtext(%s))", (supplier,))
         category = current.revision.category
         old = self.template(supplier, category)
@@ -234,6 +229,18 @@ class ImportRepository(Requests, Accounts):
             )
         else:
             version = old["version"]
+        return version
+
+    def complete_import(self, job: Job, current: Snapshot) -> None:
+        row = self.one(
+            "SELECT * FROM jobs WHERE id=%s AND state='running' AND attempt=%s FOR UPDATE",
+            (job.id, job.attempt),
+        )
+        supplier = job.command.terms.supplier
+        if current.batches.get(supplier) != row["payload"]["previous"]:
+            raise Failure("Другой прайс поставщика уже заменил исходный", 409)
+        self.account_usage(job.id, job.actor, row["processed"], row["errors"])
+        version = 0 if current.revision.pilot_date else self.register_template(job, current, row)
         new = replace(current.revision, number=current.revision.number + 1)
         self.record(
             new,

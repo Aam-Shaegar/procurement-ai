@@ -157,8 +157,11 @@ class Revision:
     currency: str = "RUB"
     category: str = "fasteners"
     definition: Category | None = None
+    pilot_date: date | None = None
 
     def __post_init__(self):
+        if self.pilot_date and not date(1900, 1, 1) <= self.pilot_date <= self.due:
+            raise Failure("Укажите дату разбора с 1900 года не позже срока поставки")
         if (
             self.number < 1
             or not self.lines
