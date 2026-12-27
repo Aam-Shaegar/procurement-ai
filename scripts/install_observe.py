@@ -48,7 +48,7 @@ def sample(app: Installation, rate: Decimal | None = None, durable: datetime | N
         data.update(missing=missing, unhealthy=faults)
         if missing or faults:
             alerts.append("services")
-        if "db" in missing or "db" in faults or state["phase"] != "ready":
+        if "db" in missing or "db" in faults or state["phase"] not in ("ready", "suspended"):
             alerts.append("metrics_unavailable")
             return data
         info = json.loads(

@@ -99,6 +99,23 @@ services:
       - source: monitor
         target: runtime
       - files-cert
+  lifecycle:
+    <<: *command
+    image: ${PA_MAINTENANCE:?maintenance}
+    network_mode: none
+    networks: []
+    command: [lifecycle]
+    secrets:
+      - source: lifecycle
+        target: runtime
+  export:
+    <<: *command
+    image: ${PA_MAINTENANCE:?maintenance}
+    command: [export]
+    secrets:
+      - source: export
+        target: runtime
+      - files-ca
   recovery:
     <<: *command
     image: ${PA_MAINTENANCE:?maintenance}
@@ -178,6 +195,10 @@ secrets:
     file: "${PA_PATH:?path}/probe"
   monitor:
     file: "${PA_PATH:?path}/monitor"
+  lifecycle:
+    file: "${PA_PATH:?path}/lifecycle"
+  export:
+    file: "${PA_PATH:?path}/export"
   provision:
     file: "${PA_PATH:?path}/provision"
   onboard:

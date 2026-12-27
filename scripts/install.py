@@ -24,7 +24,9 @@ from scripts.install_config import (
 from scripts.install_engine import Installation, certificates, prepare_images
 from scripts.install_observe import probe, report
 from scripts.install_recovery import archive, resume
+from scripts.install_transfer import deliver, reopen, suspend
 from scripts.install_upkeep import renew, upgrade
+from scripts.portability import inspect_export
 
 
 def create(path, args, keys, restore=False):
@@ -131,6 +133,19 @@ def arguments():
     reopen = commands.add_parser("resume", help="Сверить заказы и открыть восстановленную компанию")
     reopen.add_argument("--records", type=Path, required=True)
     reopen.add_argument("--ticket", required=True)
+    pause = commands.add_parser("suspend", help="Приостановить доступ и отозвать сеансы")
+    pause.add_argument("--ticket", required=True)
+    export = commands.add_parser("export", help="Выгрузить данные приостановленной компании")
+    export.add_argument("folder", type=Path)
+    export.add_argument("--ticket", required=True)
+    verify = commands.add_parser("verify-export", help="Сверить выгрузку клиента без доступа к серверу")
+    verify.add_argument("folder", type=Path, help="Каталог с manifest.json")
+    verify.add_argument(
+        "--sha256", required=True, help="Полученная отдельно контрольная сумма manifest.json"
+    )
+    enable = commands.add_parser("reopen", help="Возобновить доступ после временной приостановки")
+    enable.add_argument("--ticket", required=True)
+    enable.add_argument("--records", type=Path)
     server_options(
         commands.add_parser("renew", help="Заменить сертификаты или адрес кабинета"), renewing=True
     )
@@ -144,6 +159,9 @@ def run(args):
     os.umask(0o077)
     if args.action == "month":
         report(args.ledger, args.period)
+        return
+    if args.action == "verify-export":
+        print(json.dumps(inspect_export(location(args.folder), args.sha256)))
         return
     path = location(args.home)
     if args.action == "init":
@@ -189,6 +207,12 @@ def run(args):
             archive(app, "restore", args.folder)
         elif args.action == "resume":
             resume(app, args.records, args.ticket)
+        elif args.action == "suspend":
+            suspend(app, args.ticket)
+        elif args.action == "export":
+            print(json.dumps(deliver(app, args.ticket, args.folder)))
+        elif args.action == "reopen":
+            reopen(app, args.ticket, args.records)
         elif args.action == "renew":
             renew(app, args)
         elif args.action == "upgrade":

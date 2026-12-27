@@ -12,59 +12,25 @@ from psycopg import sql
 from procurement.adapters.files import S3
 from procurement.runtime import database_url, endpoint
 from scripts.archive import new_folder, tables, validate_file
+from scripts.portability import MEMBER_FIELDS, ORDER, SKIP, inspect_export
 from scripts.recovery import reconcile
-
-ORDER = (
-    "enrollments",
-    "access_windows",
-    "sessions",
-    "connectors",
-    "seen",
-    "notices",
-    "outbox",
-    "events",
-    "arrivals",
-    "acceptances",
-    "receipts",
-    "drafts",
-    "exports",
-    "decisions",
-    "scenarios",
-    "reviews",
-    "identities",
-    "errors",
-    "candidates",
-    "offers",
-    "usage_entries",
-    "jobs",
-    "revisions",
-    "items",
-    "catalogs",
-    "requests",
-    "templates",
-    "files",
-    "contracts",
-    "members",
-    "warehouses",
-    "organizations",
-)
-SKIP = {"sessions", "access_windows", "connectors", "outbox", "enrollments"}
 
 
 @contextmanager
-def tenant(dsn: str, org: str, *, require_suspended=False):
+def tenant(dsn: str, org: str, *, require_suspended=False, read_only=False):
     if not re.fullmatch(r"[\w-]{1,64}", org):
         raise ValueError("Неверный код организации")
     with psycopg.connect(database_url(dsn)) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        if read_only:
+            conn.execute("SET TRANSACTION READ ONLY")
         conn.execute("SET LOCAL TIME ZONE 'UTC'")
         conn.execute("SET LOCAL lock_timeout='10s'")
         conn.execute("SELECT set_config('app.org',%s,true)", (org,))
         if conn.info.user == "procurement_app" or set(tables(conn)) - {"migrations"} != set(ORDER):
             raise ValueError("Нужны служебная роль и проверенная версия схемы")
-        row = conn.execute(
-            "SELECT enabled FROM organizations WHERE org=%s FOR UPDATE", (org,)
-        ).fetchone()
+        lookup = "SELECT enabled FROM organizations WHERE org=%s"
+        row = conn.execute(lookup if read_only else lookup + " FOR UPDATE", (org,)).fetchone()
         if not row:
             raise ValueError("Организация не найдена")
         if require_suspended and row[0]:
@@ -98,9 +64,13 @@ def dataset(conn, org: str, path: Path | None):
     for name in ORDER:
         if name in SKIP:
             continue
+        table = sql.Identifier(name)
+        if name == "members":
+            fields = sql.SQL(",").join(sql.Identifier(field) for field in MEMBER_FIELDS)
+            table = sql.SQL("(SELECT {} FROM members)").format(fields)
         query = sql.SQL(
             "SELECT (to_jsonb(t)-'password_hash'-'second_factor'-'last_counter')::text COLLATE \"C\" AS entry FROM {} t WHERE org=%s ORDER BY entry"
-        ).format(sql.Identifier(name))
+        ).format(table)
         digest = hashlib.sha256()
         count = 0
         with conn.cursor(name="export_rows") as rows:
@@ -171,6 +141,7 @@ def erase(conn, objects: S3, org: str, folder: Path, ticket: str, confirmation: 
         is None
     ):
         raise ValueError("Приостановите обслуживание")
+    inspect_export(folder)
     report = json.loads((folder / "manifest.json").read_text())
     if (
         report.get("org") != org
@@ -178,12 +149,6 @@ def erase(conn, objects: S3, org: str, folder: Path, ticket: str, confirmation: 
         or report.get("files") != inventory(conn, org)
     ):
         raise ValueError("Данные изменились после выгрузки")
-    for item in report["files"]:
-        validate_file(item, (folder / "originals" / item["digest"]).read_bytes())
-    for name, (_, expected) in report["tables"].items():
-        with (folder / (name + ".jsonl")).open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                raise ValueError("Выгрузка повреждена")
     entries = object_history(objects, org)
     receipt = {"ticket": ticket, "entries": len(entries), "tables": len(ORDER), "mode": "preview"}
     if not confirmation:

@@ -53,6 +53,30 @@ def grant_metrics(conn):
         )
 
 
+def grant_transfer(conn):
+    from scripts.portability import FIELDS, MEMBER_FIELDS
+
+    conn.execute("ALTER ROLE procurement_export SET default_transaction_read_only TO on")
+    conn.execute("GRANT USAGE ON SCHEMA public TO procurement_lifecycle,procurement_export")
+    for name in sorted(FIELDS - {"members"}):
+        conn.execute(sql.SQL("GRANT SELECT ON {} TO procurement_export").format(sql.Identifier(name)))
+    fields = sql.SQL(",").join(sql.Identifier(name) for name in MEMBER_FIELDS)
+    conn.execute(sql.SQL("GRANT SELECT ({}) ON members TO procurement_export").format(fields))
+    for permissions in (
+        "SELECT(org,enabled), UPDATE(enabled) ON organizations",
+        "SELECT(org,epoch), UPDATE(epoch) ON members",
+        "SELECT(org), DELETE ON sessions",
+        "SELECT(org), DELETE ON connectors",
+        "SELECT(org), DELETE ON enrollments",
+        "SELECT(org,state) ON jobs",
+        "SELECT(org,state,id) ON drafts",
+        "SELECT(org,draft,number,posted) ON receipts",
+        "INSERT, SELECT(id,org,kind,details) ON events",
+        "INSERT ON outbox",
+    ):
+        conn.execute(sql.SQL("GRANT {} TO procurement_lifecycle").format(sql.SQL(permissions)))
+
+
 def provision(empty: bool, existing: bool) -> None:
     if not secure():
         raise ValueError("Нужен изолированный контур компании")
@@ -73,6 +97,8 @@ def provision(empty: bool, existing: bool) -> None:
             raise ValueError("Отсутствует ожидаемая база. Восстановите согласованную копию")
         login_role(conn, "procurement_app", os.environ["APP_PASSWORD"], existing)
         login_role(conn, "procurement_monitor", os.environ["MONITOR_PASSWORD"], False)
+        login_role(conn, "procurement_lifecycle", os.environ["LIFECYCLE_PASSWORD"], False)
+        login_role(conn, "procurement_export", os.environ["EXPORT_PASSWORD"], False)
     with psycopg.connect(database_url(os.environ["DATABASE_URL"]), connect_timeout=5) as conn:
         if conn.info.user != "procurement_app":
             raise ValueError("Ожидалась прикладная роль")
@@ -80,6 +106,7 @@ def provision(empty: bool, existing: bool) -> None:
         print("Применено миграций", len(migrate(url)))
         with psycopg.connect(url, connect_timeout=5) as conn:
             grant_metrics(conn)
+            grant_transfer(conn)
     storage(existing=existing)
     print("База и хранилище компании готовы")
 

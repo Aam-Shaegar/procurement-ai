@@ -211,6 +211,48 @@ def test_lifecycle(tmp_path):
             assert owner.post("/v1/enrollments/complete", json=reset).status_code == 403
             assert owner.get("/v1/settings").json()["invitations"] == []
             assert owner.get("/v1/requests").json()[0]["id"] == "TEST-1"
+            target = tmp_path / "transfer"
+            request = ("export", target, "--ticket", "sample-closure")
+            install(source, *request, fail=True)
+            assert not target.exists()
+            install(source, "suspend", "--ticket", "sample-closure")
+            assert fixture(source, org).state["phase"] == "suspended"
+            install(source, "start", fail=True)
+            stopped = json.loads(install(source, "monitor", fail=True))
+            assert stopped["company"] == "suspended" and not stopped["ready"]
+            result = json.loads(install(source, *request))
+            assert (
+                result["files"] == 1 and result["org"] == org and result["ticket"] == "sample-closure"
+            )
+            assert json.loads((target / "receipt.json").read_text()) == result
+            install(source, *request, fail=True)
+            handed = target / "data"
+            users = (handed / "members.jsonl").read_text()
+            assert not any(
+                key in users
+                for key in (
+                    "password_hash",
+                    "second_factor",
+                    "last_counter",
+                    password,
+                    code,
+                    reset["password"],
+                    data["seed"],
+                )
+            )
+            assert (handed / "originals" / upload["digest"]).read_bytes() == (
+                ROOT / "examples/demand.csv"
+            ).read_bytes()
+            checked = json.loads(
+                install(
+                    tmp_path / "absent", "verify-export", handed, "--sha256", result["manifest_sha256"]
+                )
+            )
+            assert checked["rows"] == result["rows"] and checked["org"] == org
+            install(source, "verify-export", handed, "--sha256", "1" * 64, fail=True)
+            install(source, "reopen", "--ticket", "sample-open")
+            assert owner.get("/v1/me").status_code == 401
+            assert json.loads(install(source, "monitor"))["company"] == "active"
     finally:
         for folder in (copy, source):
             if (folder / "instance.json").is_file():

@@ -52,6 +52,8 @@ def verify(settings: Mapping[str, str]) -> None:
         "MIGRATION_URL",
         "CONTRACT_DSN",
         "MONITOR_DSN",
+        "LIFECYCLE_DSN",
+        "EXPORT_DSN",
         "BACKUP_DSN",
         "RESTORE_DSN",
     ):

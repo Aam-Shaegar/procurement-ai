@@ -27,7 +27,17 @@ ALLOWED = {
     "probe": CORE | STORAGE,
     "provision": CORE
     | STORAGE
-    | {"APP_PASSWORD", "MONITOR_PASSWORD", "MIGRATION_URL", "SETUP_ID", "SETUP_SECRET"},
+    | {
+        "APP_PASSWORD",
+        "MONITOR_PASSWORD",
+        "LIFECYCLE_PASSWORD",
+        "EXPORT_PASSWORD",
+        "MIGRATION_URL",
+        "SETUP_ID",
+        "SETUP_SECRET",
+    },
+    "lifecycle": {"LIFECYCLE_DSN"},
+    "export": STORAGE | {"EXPORT_DSN"},
     "recovery": STORAGE | {"BACKUP_KEY", "BACKUP_DSN", "RESTORE_DSN"},
     "resume": {"RESTORE_DSN"},
     "monitor": {"MONITOR_DSN"},
@@ -73,6 +83,8 @@ def main():
         "provision": ["scripts.provision"],
         "recovery": ["scripts.recovery"],
         "resume": ["scripts.resume"],
+        "lifecycle": ["scripts.lifecycle"],
+        "export": ["scripts.lifecycle", "export"],
         "monitor": ["scripts.monitor"],
         "code": ["scripts.code", "--file", "/accounts/demo.json"],
     }

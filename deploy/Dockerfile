@@ -55,7 +55,7 @@ RUN set -eu; mkdir -p /client/usr/lib /client/etc /client/opt/pg-tools /client/u
 FROM backend AS maintenance
 COPY --from=pg_tools /client/ /
 RUN pg_dump --version && pg_restore --version
-COPY --chmod=u=rwX,go=rX scripts/storage.py scripts/provision.py scripts/installation_tls.py scripts/recovery.py scripts/archive.py scripts/tenant.py scripts/resume.py scripts/
+COPY --chmod=u=rwX,go=rX scripts/storage.py scripts/provision.py scripts/installation_tls.py scripts/recovery.py scripts/archive.py scripts/tenant.py scripts/resume.py scripts/lifecycle.py scripts/portability.py scripts/
 CMD ["provision"]
 FROM backend AS laboratory
 COPY --chmod=u=rwX,go=rX examples/ examples/

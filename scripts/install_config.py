@@ -118,12 +118,51 @@ def networks(block: str | None) -> dict:
 
 def operation_keys(folder: Path, db: str):
     profile = json.loads((folder / "provision").read_text())
-    if "MONITOR_PASSWORD" not in profile:
-        profile["MONITOR_PASSWORD"] = secrets.token_urlsafe(32)
-        save(folder, "provision", profile)
+    for name in ("monitor", "lifecycle", "export"):
+        key = name.upper() + "_PASSWORD"
+        if key not in profile:
+            profile[key] = secrets.token_urlsafe(32)
+    save(folder, "provision", profile)
     socket = f"host=/var/run/postgresql dbname={db}"
-    monitor = f"{socket} user=procurement_monitor password={profile['MONITOR_PASSWORD']}"
-    save(folder, "monitor", {"MONITOR_DSN": monitor})
+    for name in ("monitor", "lifecycle"):
+        dsn = f"{socket} user=procurement_{name} password={profile[name.upper() + '_PASSWORD']}"
+        save(folder, name, {name.upper() + "_DSN": dsn})
+    bucket = profile["S3_BUCKET"]
+    identities = json.loads((folder / "objects").read_text())
+    existing = [entry for entry in identities["identities"] if entry["name"] == "export"]
+    if not existing:
+        access = {"accessKey": secrets.token_hex(10), "secretKey": secrets.token_urlsafe(32)}
+        identities["identities"].append(
+            {"name": "export", "credentials": [access], "actions": ["Read:" + bucket]}
+        )
+        save(folder, "objects", identities)
+    else:
+        if (
+            len(existing) != 1
+            or existing[0]["actions"] != ["Read:" + bucket]
+            or len(existing[0]["credentials"]) != 1
+        ):
+            raise ValueError("Проверьте права чтения оригиналов")
+        access = existing[0]["credentials"][0]
+    save(
+        folder,
+        "export",
+        {
+            "EXPORT_DSN": f"{socket} user=procurement_export password={profile['EXPORT_PASSWORD']}",
+            "AWS_ACCESS_KEY_ID": access["accessKey"],
+            "AWS_SECRET_ACCESS_KEY": access["secretKey"],
+            **{
+                key: profile[key]
+                for key in (
+                    "S3_BUCKET",
+                    "S3_ENDPOINT",
+                    "AWS_DEFAULT_REGION",
+                    "AWS_EC2_METADATA_DISABLED",
+                    "AWS_CA_BUNDLE",
+                )
+            },
+        },
+    )
 
 
 def credentials(folder: Path, keys: dict, restore: bool) -> dict:

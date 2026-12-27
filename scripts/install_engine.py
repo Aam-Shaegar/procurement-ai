@@ -176,7 +176,7 @@ class Installation:
             )
 
     def start_services(self, *services):
-        if self.state["phase"] in ("ready", "quarantine", "updating"):
+        if self.state["phase"] not in ("new", "restoring"):
             self.assert_volumes()
         self.compose(
             "up", "--no-build", "-d", "--wait", "--wait-timeout", "180", "--pull", "never", *services
@@ -184,6 +184,20 @@ class Installation:
 
     def provision(self, empty=False):
         self.compose("--profile", "maintenance", "config", "--quiet")
+        if self.state["phase"] == "updating":
+            self.assert_volumes()
+            self.compose(
+                "up",
+                "--no-build",
+                "-d",
+                "--force-recreate",
+                "--wait",
+                "--wait-timeout",
+                "180",
+                "--pull",
+                "never",
+                "objects",
+            )
         self.start_services("db", "objects", "files")
         existing = self.state["phase"] in ("ready", "updating")
         flags = ["--empty"] if empty else ["--existing"] if existing else []
@@ -195,6 +209,8 @@ class Installation:
     def start(self):
         if self.state["phase"] in ("restoring", "quarantine"):
             raise ValueError("Сначала завершите восстановление и сверьте заказы")
+        if self.state["phase"] not in ("new", "ready", "updating"):
+            raise ValueError("Проверьте этап в status и завершите suspend или reopen")
         self.provision()
         self.start_services("api", "worker", "web")
         self.health()
@@ -211,6 +227,10 @@ class Installation:
             )
         if config["phase"] == "ready":
             print("Если компания ещё не активирована, выполните invite в закрытом терминале")
+        if config["phase"] in ("suspending", "reopening"):
+            print("Повторите прерванную команду с прежним номером обращения", config["operation"])
+        if config["phase"] == "suspended":
+            print("Доступ приостановлен. Доступны команды export и reopen")
 
     def probe_site(self) -> tuple[int, bool, int]:
         state = self.state
