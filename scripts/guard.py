@@ -94,9 +94,42 @@ def inspect_file(name: str, data: bytes) -> None:
             raise ValueError(f"Комментарий: {name}")
 
 
+def owner() -> str:
+    roots = git("rev-list", "--max-parents=0", "--all").decode().splitlines()
+    if len(roots) != 1:
+        raise ValueError("Ожидалась одна история владельца")
+    return git("show", "-s", "--format=%an <%ae>", roots[0]).decode().strip()
+
+
+def authorship(author: str, committer: str, message: str, expected: str) -> None:
+    if (
+        author != expected
+        or committer != expected
+        or re.search(r"(?im)^\s*co-authored-by\s*:", message)
+    ):
+        raise ValueError("В истории допускается только учётная запись владельца без соавторов")
+
+
+def check_commit(message: str) -> None:
+    author, committer = (
+        git("var", field).decode().strip().rsplit(" ", 2)[0]
+        for field in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")
+    )
+    authorship(author, committer, message, owner())
+
+
 def check_git(history: bool) -> int:
     seen: set[tuple[str, str]] = set()
-    for commit in git("rev-list", "--all").decode().split() if history else [""]:
+    commits = git("rev-list", "--all").decode().split() if history else [""]
+    expected = owner() if history and commits else ""
+    for commit in commits:
+        if commit:
+            author, committer, message = (
+                git("show", "-s", "--format=%an <%ae>%x00%cn <%ce>%x00%B", commit)
+                .decode()
+                .split("\x00", 2)
+            )
+            authorship(author, committer, message, expected)
         entries = git("ls-tree", "-r", "-z", commit) if commit else git("ls-files", "-s", "-z")
         for entry in entries.split(b"\0"):
             if not entry:
@@ -114,7 +147,9 @@ def check_git(history: bool) -> int:
 
 if __name__ == "__main__":
     target = sys.argv[1]
-    if target in {"index", "history"}:
+    if target == "commit":
+        check_commit(Path(sys.argv[2]).read_text() if len(sys.argv) > 2 else "")
+    elif target in {"index", "history"}:
         print("Проверено версий файлов", check_git(target == "history"))
     else:
         with zipfile.ZipFile(Path(target)) as archive:

@@ -1,1 +1,1 @@
-exec python3 scripts/guard.py index
+python3 scripts/guard.py commit && exec python3 scripts/guard.py index

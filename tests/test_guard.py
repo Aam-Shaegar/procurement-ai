@@ -53,3 +53,18 @@ def test_forced_add_and_old_commit(tmp_path, monkeypatch):
 def test_comment(code):
     with pytest.raises(ValueError):
         inspect_file("tests/a.py", code)
+
+
+def test_owner_only():
+    from scripts.guard import authorship
+
+    principal = "Project <project@example.test>"
+    outsider = "Second <second@example.test>"
+    authorship(principal, principal, "Заголовок", principal)
+    for author, committer, message in [
+        (outsider, principal, ""),
+        (principal, outsider, ""),
+        (principal, principal, "Заголовок\n\nCo-Authored-By: " + outsider),
+    ]:
+        with pytest.raises(ValueError, match="владельца"):
+            authorship(author, committer, message, principal)

@@ -1,0 +1,1 @@
+exec python3 scripts/guard.py commit "$1"
