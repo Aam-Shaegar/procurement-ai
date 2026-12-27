@@ -1,6 +1,17 @@
 from datetime import date
 
-from procurement.domain.types import Actor, Failure, Line, Offer, Pair, Phase, Revision, Role, Verdict
+from procurement.domain.types import (
+    Actor,
+    Failure,
+    Line,
+    Offer,
+    Pair,
+    Phase,
+    Revision,
+    Role,
+    Specification,
+    Verdict,
+)
 
 TRANSITIONS = {
     (Phase.IMPORT, Phase.REVIEW): (Role.OPERATOR, Role.BUYER),
@@ -34,12 +45,18 @@ FIELDS = {
 
 
 def differences(line: Line, offer: Offer) -> tuple[list[str], list[str], list[str]]:
+    return compare_specs(line.spec, offer.spec)
+
+
+def compare_specs(
+    reference: Specification, offered: Specification
+) -> tuple[list[str], list[str], list[str]]:
     blocked: list[str] = []
     missing: list[str] = []
     optional: list[str] = []
     for key, label in FIELDS.items():
-        required = getattr(line.spec, key)
-        actual = getattr(offer.spec, key)
+        required = getattr(reference, key)
+        actual = getattr(offered, key)
         if key in {"standard", "coating", "pitch"} and not required:
             continue
         if not required or not actual:

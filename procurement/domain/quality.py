@@ -40,7 +40,14 @@ def blockers(report: dict) -> list[str]:
         recall = report["recall20"][key]
         if type(recall) not in (int, float) or not isfinite(recall) or not MIN_RECALL <= recall <= 1:
             reasons.append("recall-" + key)
-    if report["rules"]["violations"] != 0 or report["rules"]["prohibited"] <= 0:
+    prohibited, violations = report["rules"]["prohibited"], report["rules"]["violations"]
+    if (
+        type(prohibited) is not int
+        or type(violations) is not int
+        or not 0 <= violations <= prohibited <= n
+    ):
+        raise ValueError("Некорректное число проверок обязательных запретов")
+    if violations or not prohibited:
         reasons.append("mandatory")
     return reasons
 

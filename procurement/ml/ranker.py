@@ -3,11 +3,13 @@ import json
 import math
 import re
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
 
 from procurement.domain.normalize import normalized
+from procurement.domain.types import RULES
 
 FEATURE_VERSION = "pairs-1"
 FEATURES = (
@@ -71,6 +73,8 @@ def features(a: dict, b: dict) -> list[float]:
             values.append(0.0)
         else:
             known += 1
+            if key == "pitch":
+                left, right = Decimal(left), Decimal(right)
             values.append(1.0 if left == right else -1.0)
     return [*values, known / (len(FEATURES) - 4)]
 
@@ -88,6 +92,12 @@ def predict(model: dict, matrix: np.ndarray) -> np.ndarray:
     return probability(logit * model["scale"] + model["shift"])
 
 
+def version(model: dict) -> str:
+    payload = {key: value for key, value in model.items() if key != "version"}
+    encoded = json.dumps(payload, sort_keys=True, allow_nan=False).encode()
+    return "rank-" + hashlib.sha256(encoded).hexdigest()[:12]
+
+
 def load(path: Path, expected: str) -> dict:
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected:
@@ -95,10 +105,11 @@ def load(path: Path, expected: str) -> dict:
     model = json.loads(raw)
     if (
         model["schema"] != FEATURE_VERSION
+        or model.get("rules") != RULES
         or model["features"] != list(FEATURES)
         or len(model["weights"]) != len(FEATURES)
     ):
-        raise ValueError("Несовместимые признаки")
+        raise ValueError("Несовместимые признаки или правила")
     if (
         not all(
             type(x) in (float, int) and math.isfinite(x)
@@ -112,7 +123,7 @@ def load(path: Path, expected: str) -> dict:
         )
         or model["scale"] <= 0
         or not 0 <= model["threshold"] <= 1
-        or not re.fullmatch(r"rank-[0-9a-f]{12}", model["version"])
+        or model.get("version") != version(model)
     ):
         raise ValueError("Некорректные веса")
     return model

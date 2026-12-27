@@ -116,14 +116,28 @@ def test_inference_contract(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "change", ["duplicate", "missing", "nan", "boolean", "range", "wrong_version", "wrong_key"]
+    "change",
+    [
+        "duplicate",
+        "missing",
+        "nan",
+        "boolean",
+        "range",
+        "wrong_version",
+        "wrong_key",
+        "wrong_artifact",
+        "wrong_strength",
+        "wrong_reference",
+    ],
 )
 def test_response_validation(change, monkeypatch):
     def post(url, **kwargs):
-        row = {"offer": A.id, "score": 0.5}
+        row = {"offer": A.id, "score": 0.5, "strength": A.spec.strength}
         data = {
             "request_id": kwargs["json"]["request_id"],
             "model_version": "rank-000000000001",
+            "artifact": "a" * 64,
+            "required_strength": LINE.spec.strength,
             "pairs": [row],
         }
         if change == "duplicate":
@@ -134,6 +148,12 @@ def test_response_validation(change, monkeypatch):
             data["model_version"] = ""
         elif change == "wrong_key":
             data["request_id"] = "another"
+        elif change == "wrong_strength":
+            row["strength"] = "5.8"
+        elif change == "wrong_reference":
+            data["required_strength"] = "5.8"
+        elif change == "wrong_artifact":
+            data["artifact"] = ""
         else:
             row["score"] = {"boolean": True, "range": 1.1, "nan": "NaN"}[change]
         return httpx.Response(200, json=data, request=httpx.Request("POST", url))

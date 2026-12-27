@@ -110,3 +110,22 @@ def test_quality_limits():
         example = copy.deepcopy(report)
         example[part][key] = value
         assert reason in blockers(example)
+
+
+@pytest.mark.parametrize("forbidden", [True, 1.5, float("nan")])
+def test_prohibition_checks_require_real_counts(forbidden):
+    report = {
+        "origin": "restricted",
+        "test": {"n": 2000, "accepted": 800, "false": 0},
+        "recall20": {"candidate": 1, "runtime": 1},
+        "rules": {"prohibited": forbidden, "violations": 0},
+    }
+    with pytest.raises(ValueError):
+        blockers(report)
+
+
+def test_inconsistent_exact_label_cannot_train():
+    rows = licensed_fixture()
+    rows[0]["offer"]["spec"]["strength"] = "9.8"
+    with pytest.raises(ValueError, match="идентичности"):
+        validate(rows)

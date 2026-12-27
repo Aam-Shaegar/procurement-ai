@@ -2,12 +2,14 @@ import argparse
 import json
 import os
 import random
+import re
 from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from procurement.domain.normalize import normalized
+from procurement.domain.rules import compare_specs
 from procurement.domain.types import Specification
 
 SEED = 1729
@@ -94,7 +96,11 @@ def specification(item: dict) -> Specification:
             raise ValueError("Проверьте текстовое поле спецификации")
     pitch = values.get("pitch")
     if pitch is not None:
-        if not isinstance(pitch, str) or not pitch.replace(".", "", 1).isdigit() or len(pitch) > 10:
+        if (
+            not isinstance(pitch, str)
+            or len(pitch) > 10
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", pitch)
+        ):
             raise ValueError("Шаг резьбы передаётся строкой в мм")
         values["pitch"] = Decimal(pitch)
     return Specification(**values)
@@ -160,6 +166,8 @@ def validate(rows: list[dict]) -> None:
                 raise ValueError("Признаки должны быть известны на дату закупки")
         reference = specification(row["reference"])
         candidate = specification(row["offer"])
+        if row["label"] == "exact" and any(compare_specs(reference, candidate)):
+            raise ValueError("Метка идентичности противоречит обязательным признакам")
         signature = (
             normalized(row["supplier"]),
             reference,

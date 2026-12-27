@@ -63,9 +63,13 @@ class RemoteRanker:
             response.raise_for_status()
             output = response.json()
             scores = {row["offer"]: float(row["score"]) for row in output["pairs"]}
+            strengths = {row["offer"]: row["strength"] for row in output["pairs"]}
             if (
                 output["request_id"] != key
+                or not re.fullmatch(r"[0-9a-f]{64}", output["artifact"])
                 or (self.pinned and output["artifact"] != self.pinned)
+                or output["required_strength"] != line.spec.strength
+                or strengths != {offer.id: offer.spec.strength for offer in offers}
                 or len(output["pairs"]) != len(offers)
                 or any(type(row["score"]) not in (int, float) for row in output["pairs"])
                 or set(scores) != {o.id for o in offers}

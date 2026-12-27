@@ -16,7 +16,7 @@ from procurement.domain.quality import blockers, wilson
 from procurement.domain.types import RULES
 from procurement.ml.assessment import restrictions, retrieval
 from procurement.ml.corpus import SEED, read, synthetic, validate
-from procurement.ml.ranker import FEATURE_VERSION, FEATURES, features, predict, probability
+from procurement.ml.ranker import FEATURE_VERSION, FEATURES, features, predict, probability, version
 
 DIGITS = 12
 
@@ -99,10 +99,7 @@ def train(rows: list[dict], output: Path, hourly: float | None = None) -> dict:
 
     cut = float(min(np.linspace(0.5, 1, 501), key=lambda t: (cost(t), -t)))
     model["threshold"] = cut
-    model["version"] = (
-        "rank-"
-        + hashlib.sha256(json.dumps(model, sort_keys=True, allow_nan=False).encode()).hexdigest()[:12]
-    )
+    model["version"] = version(model)
     weights_json = json.dumps(model, sort_keys=True, allow_nan=False).encode()
     sha = hashlib.sha256(weights_json).hexdigest()
     x, y = dataset(rows, "test")

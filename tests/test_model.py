@@ -1,5 +1,7 @@
 import asyncio
 import copy
+import hashlib
+import json
 from dataclasses import replace
 
 import httpx
@@ -23,6 +25,26 @@ def test_coefficient_precision():
     assert coefficient(-7.371005219728986) == coefficient(-7.371005219729001)
     assert coefficient(1e-14) == 0
     assert coefficient(0.9901) != coefficient(0.9902)
+
+
+def test_model_requires_compatible_rules_and_exact_version(tmp_path):
+    train(synthetic(30), tmp_path)
+    path = tmp_path / "ranker.json"
+    original = json.loads(path.read_bytes())
+    for fields in ({"rules": "obsolete"}, {"version": "rank-000000000000"}, {"bias": 0.1}):
+        raw = json.dumps({**original, **fields}).encode()
+        path.write_bytes(raw)
+        with pytest.raises(ValueError):
+            load(path, hashlib.sha256(raw).hexdigest())
+
+
+def test_pitch_feature_uses_millimetres():
+    left = descriptor(LINE)
+    right = descriptor(A)
+    left["spec"]["pitch"] = "1.25"
+    for value, expected in [("1.250", 1), ("1.5", -1), (None, 0)]:
+        right["spec"]["pitch"] = value
+        assert features(left, right)[-2] == expected
 
 
 def test_pr03_pr05():
