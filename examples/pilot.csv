@@ -1,0 +1,3 @@
+source,case,method,scope,day,lines,lists,disputed,active_seconds,orders,wrong,missed,differences
+synthetic,C01,manual,53cb294d48f9f2b79414816264be33c52f166ca3d0f9c85bd1b282daa4d3e305,2026-10-01,1,3,1,1000,1,0,1,1
+synthetic,C01,cabinet,53cb294d48f9f2b79414816264be33c52f166ca3d0f9c85bd1b282daa4d3e305,2026-10-01,1,3,1,700,1,0,0,1
