@@ -7,7 +7,7 @@ import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import coo_array
 
-from procurement.domain.types import Failure, Pair, Policy, Revision, Scenario
+from procurement.domain.types import MAX_AMOUNT, Failure, Pair, Policy, Revision, Scenario
 from procurement.domain.verification import verify
 
 
@@ -59,6 +59,7 @@ class IntegerCart:
         reasons = dict(reasons)
         line_map = {line.code: line for line in revision.lines}
         model = Model()
+        limit = cents(revision.budget.amount if revision.budget else MAX_AMOUNT)
         pack_vars = []
         available: dict[str, dict[int, int]] = defaultdict(dict)
         used: dict[str, dict[int, int]] = defaultdict(dict)
@@ -81,6 +82,10 @@ class IntegerCart:
             least = (offer.minimum + offer.step - 1) // offer.step
             most = min(offer.stock, maximum // offer.pack) // offer.step
             required = offer.required(need)
+            freight = cents(offer.freight.amount) if offer.freight else 0
+            unit = cents(offer.price.amount) * offer.step
+            raw = unit * (100 if offer.included else 100 + offer.vat)
+            affordable = ((limit - freight) * 100 + 49) // raw
             if not policy.split and offer.pieces(required) > maximum:
                 reasons[key] = (
                     f"Излишек {offer.pieces(required) - need} шт. превышает допуск {maximum - need} шт."
@@ -89,28 +94,36 @@ class IntegerCart:
             elif most < least or not policy.split and offer.stock < required:
                 reasons[key] = "Не хватает упаковок с учётом минимума и кратности"
                 most = 0
+            elif affordable < (least if policy.split else required // offer.step):
+                reasons[key] = (
+                    "Стоимость с доставкой превышает бюджет"
+                    if revision.budget
+                    else "Стоимость с доставкой превышает денежный диапазон"
+                )
+                most = 0
             elif offer.freight is None:
                 reasons[key] = "Стоимость доставки неизвестна"
+            most = max(0, min(most, affordable))
+            lots = model.integer(most)
+            pack_vars.append(lots)
+            if not most:
+                continue
             if supplier not in vendors:
                 vendors[supplier] = model.integer()
-                spending[vendors[supplier]] = cents(offer.freight.amount) if offer.freight else 0
+                spending[vendors[supplier]] = freight
                 terms[supplier] = (offer.freight, offer.order_min)
             elif terms[supplier] != (offer.freight, offer.order_min):
                 raise Failure("Разные условия у одного поставщика")
             active = model.integer()
-            lots = model.integer(most)
-            pack_vars.append(lots)
             model.restrict({lots: 1, active: -most}, high=0)
             model.restrict({lots: 1, active: -least}, low=0)
             model.restrict({active: 1, vendors[supplier]: -1}, high=0)
-            unit = cents(offer.price.amount) * offer.step
-            raw = unit * (100 if offer.included else 100 + offer.vat)
-            if raw * most > 2**52:
-                raise Failure("Превышен точный диапазон решателя")
-            price = model.integer((raw * most + 50) // 100)
-            model.restrict({price: 100, lots: -raw}, -49, 50)
-            spending[price] = 1
-            goods[supplier][price] = 1
+            whole, fraction = divmod(raw, 100)
+            spending[lots] = goods[supplier][lots] = whole
+            if fraction:
+                rounding = model.integer((fraction * most + 50) // 100)
+                model.restrict({rounding: 100, lots: -fraction}, -49, 50)
+                spending[rounding] = goods[supplier][rounding] = 1
             available[offer.id][lots] = offer.step
             used[supplier][active] = 1
             sources[code][active] = 1
@@ -122,8 +135,7 @@ class IntegerCart:
         for supplier, flag in vendors.items():
             model.restrict({**used[supplier], flag: -1}, low=0)
             model.restrict({**goods[supplier], flag: -cents(terms[supplier][1])}, low=0)
-        if revision.budget:
-            model.restrict(spending, high=cents(revision.budget.amount))
+        model.restrict(spending, high=limit)
         objective = spending.copy()
         coverage = {}
         for line in revision.lines:
@@ -139,7 +151,7 @@ class IntegerCart:
                 reasons[code] = "Нет допущенных предложений"
             if policy.penalty:
                 for lots, units in supplied[code].items():
-                    objective[lots] = units * cents(policy.penalty)
+                    objective[lots] += units * cents(policy.penalty)
                 objective[covered] = -line.quantity * cents(policy.penalty)
         phases = [coverage]
         if policy.objective == "suppliers":
@@ -198,11 +210,10 @@ class IntegerCart:
                     p[1].offer.id,
                 ),
             )
-            maximum = line.quantity * (100 + policy.tolerance) // 100
             for i, pair in ordered:
                 offer = pair.offer
                 first = offer.required(line.quantity) // offer.step
-                last = min(offer.stock, maximum // offer.pack) // offer.step
+                last = model.limits[pack_vars[i]]
                 if first > last:
                     continue
                 while first < last:

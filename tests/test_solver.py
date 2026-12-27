@@ -172,3 +172,54 @@ def test_timeout_bound_respects_supplier_minimum_and_priority():
     capped = replace(REQUEST, budget=Money(D(8500)))
     result = solve(pairs(A, smaller), flexible, capped)
     assert result.rows[0].packs == 13 and result.total == Money(D(8450))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"pack": 10**8, "step": 10**8, "stock": 10**8},
+        {"pack": 5000, "price": Money(D("9999999999999.99"))},
+        {"price": Money(D("9999999999999.99"))},
+        {"price": Money(D("9999999999999.99")), "included": False, "vat": 20},
+    ],
+)
+def test_ineligible_rate_cannot_block_a_valid_basket(change):
+    expensive = replace(B, **change)
+    for policy in (Policy(), Policy(seconds=1e-10)):
+        result = solve(pairs(expensive, A), policy)
+        assert result.total == Money(D(10800))
+        assert result.rows[0].supplier == "А" and result.bound == 10800
+        assert "M8 / B1" in result.reasons
+
+
+@pytest.mark.parametrize("price", ["0.05", "0.49", "1000000000000.49"])
+def test_tax_rounds_on_line_and_respects_budget(price):
+    request = replace(REQUEST, lines=(replace(LINE, quantity=3),))
+    candidate = replace(A, price=Money(D(price)), pack=1, vat=10, included=False, freight=Money(D(0)))
+    total = candidate.cost(3)
+    policy = Policy(tolerance=0)
+    funded = replace(request, budget=total)
+    assert solve(pairs(candidate), policy, funded).total == total
+    short = replace(request, budget=Money(total.amount - D("0.01")))
+    assert solve(pairs(candidate), policy, short).status == "infeasible"
+
+
+def test_offer_over_budget_is_explained():
+    high = replace(B, price=Money(D("10000000000")), included=False, vat=20)
+    request = replace(REQUEST, budget=Money(D(10800)))
+    result = solve(pairs(A, high), request=request)
+    assert result.total == request.budget and "бюджет" in result.reasons["M8 / B1"]
+
+
+def test_rounded_goods_determine_supplier_minimum_before_freight():
+    line = replace(LINE, quantity=3)
+    request = replace(REQUEST, lines=(line, replace(line, code="second")))
+    offer = replace(A, pack=1, price=Money(D("0.05")), included=False, vat=10, order_min=D("0.34"))
+    policy = Policy(tolerance=0)
+    choices = tuple(judge(item, offer, Verdict.EXACT) for item in request.lines)
+    result = solve(choices, policy, request)
+    assert result.total == Money(D("1800.34"))
+    assert [row.goods for row in result.rows] == [D("0.17"), D("0.17")]
+    higher = replace(offer, order_min=D("0.35"))
+    choices = tuple(judge(item, higher, Verdict.EXACT) for item in request.lines)
+    assert solve(choices, policy, request).status == "infeasible"

@@ -6,13 +6,14 @@ from typing import Literal
 
 RULES = "fasteners-2"
 CENT = Decimal("0.01")
+MAX_AMOUNT = Decimal("9999999999999.99")
 
 
 def valid_amount(value: Decimal) -> bool:
     return (
         isinstance(value, Decimal)
         and value.is_finite()
-        and 0 <= value <= Decimal("9999999999999.99")
+        and 0 <= value <= MAX_AMOUNT
         and value == value.quantize(CENT)
     )
 
