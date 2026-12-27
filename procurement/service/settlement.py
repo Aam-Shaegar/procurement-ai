@@ -75,6 +75,7 @@ class Settlement:
                 "schema_version": 1,
                 "organization": actor.org,
                 "draft": entry["draft"],
+                "number": entry["number"],
                 "version": entry["version"],
             }
 

@@ -98,10 +98,12 @@ def platform(root):
     designer("/UpdateDBCfg", "-Extension", "ProcurementAI")
     designer("/CheckConfig", "-Server", "-ExtendedModulesCheck", "-ThinClient")
 
-    def start(org, token, port, all_suppliers=True, receipt=""):
+    def start(org, token, port, all_suppliers=True, receipt="", edit=""):
         settings = root / "input"
         output = root / "input.out"
-        settings.write_text(f"{port}\n{token}\n{org}\n{'yes' if all_suppliers else 'no'}\n{receipt}\n")
+        settings.write_text(
+            f"{port}\n{token}\n{org}\n{'yes' if all_suppliers else 'no'}\n{receipt}\n{edit}\n"
+        )
         output.unlink(missing_ok=True)
         run("ENTERPRISE", "/F", base, "/C", settings)
         assert output.is_file(), (root / "status.log").read_text("utf-8-sig")
@@ -156,7 +158,12 @@ def test_platform_pr08(db, imports, tmp_path, monkeypatch):
             assert second == "OK" and rows == after, (second, after)
             (item,) = exchange.status(buyer, "17")
             assert item["state"] == "received" and item["number"] == first[1]
-            accepted, unchanged = launch(buyer.org, token, port, receipt=original["id"])
+            for edit in ("price", "contract", "tax", "after"):
+                failure, modified = launch(buyer.org, token, port, receipt=original["id"], edit=edit)
+                assert "измен" in failure.lower() and modified == rows, (edit, failure)
+                assert not services.settlement.view(buyer, "17")["history"]
+                print("Остановлена приёмка после изменения", edit)
+            accepted, unchanged = launch(buyer.org, token, port, receipt=original["id"], edit="restore")
             assert accepted == "OK" and unchanged == rows, accepted
             comparison = services.settlement.view(buyer, "17")
             assert comparison["totals"]["savings"] == 800 and len(comparison["history"]) == 1

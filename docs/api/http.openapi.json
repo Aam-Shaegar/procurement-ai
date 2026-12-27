@@ -1725,6 +1725,10 @@
           "draft": {
             "$ref": "#/components/schemas/Draft"
           },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
           "organization": {
             "title": "Organization",
             "type": "string"

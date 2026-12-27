@@ -25,7 +25,7 @@ ROWS = TypeAdapter(tuple[Arrival, ...])
 class SettlementRepository(OperationsRepository):
     def receipt_for_update(self, key: str) -> dict:
         item = self.one(
-            """SELECT e.request_id,e.created::date created,d.body,e.channel FROM receipts r
+            """SELECT e.request_id,e.created::date created,d.body,e.channel,r.number FROM receipts r
             JOIN drafts d ON (d.org,d.id)=(r.org,r.draft) JOIN exports e ON (e.org,e.id)=(d.org,d.export_id)
             WHERE d.id=%s AND NOT r.posted""",
             (key,),

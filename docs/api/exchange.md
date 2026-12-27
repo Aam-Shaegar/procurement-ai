@@ -20,6 +20,8 @@ GET /v1/orders.xlsx?request_id=17&revision=6&scenario=S8 доступен тем
 
 ## Контур клиента
 
+GET /v1/connector/orders/{key} после получения всех квитанций возвращает организацию, схему, черновик draft, номер подтверждённого документа number и последнюю версию приёмки version. Поле number добавлено в v1. Прежние потребители могут пропускать его. Текущее расширение требует номер для повторной сверки. См. [инструкцию по приёмке](../user/settlement.md).
+
 Владелец выпускает секрет для отдельной учётной записи через POST /v1/settings/connectors/{login}. Ответ 201 выдаётся один раз. В следующих двух запросах действует Authorization с типом Bearer. Для коннектора установлен предел 240 запросов за минуту.
 
 GET /v1/connector/drafts отдаёт до 50 пакетов из очереди организации. Каждый содержит schema_version, organization, request_id, key, revision, scenario, supplier, warehouse, currency, reconcile_only и rows. В строке code обозначает позицию закупщика, sku — артикул поставщика, offer — ключ исходного предложения. Поля packs и units целые, goods и delivery — десятичные строки в RUB на всю строку, arrival — дата ISO. Если reconcile_only истинно, новый документ создавать нельзя.

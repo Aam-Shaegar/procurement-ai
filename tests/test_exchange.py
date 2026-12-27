@@ -83,6 +83,7 @@ def test_pr08_lost_receipt_via_http(db, tenant, imports):
     order_path = "/v1/connector/orders/" + draft.key
     order = client.get(order_path).json()
     assert order["version"] == 0 and order["draft"]["supplier"] == "Б"
+    assert order["number"] == "УТ-00001"
     row = draft.rows[0]
     fact = {
         "key": "F1",

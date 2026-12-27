@@ -199,6 +199,7 @@ class Order(TypedDict):
     organization: str
     schema_version: Literal[1]
     draft: Draft
+    number: NotRequired[str]
     version: int
 
 
