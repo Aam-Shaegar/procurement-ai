@@ -1,22 +1,24 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 async function login(page: Page, name: string, queue = true) {
   const key = process.env.E2E_USERS;
   if (!key) throw new Error("Запустите python -m scripts.e2e");
   await page.goto("/");
   await page.getByLabel("Организация").waitFor();
-  const [org, login, password, otp] = execFileSync(
+  const { org, login, password } = JSON.parse(readFileSync(key, "utf8"))[name];
+  await page.getByLabel("Организация").fill(org);
+  await page.getByLabel("Логин").fill(login);
+  await page.getByLabel("Пароль").fill(password);
+  const otp = execFileSync(
     ".venv/bin/python",
     ["-m", "scripts.code", name, "--file", key],
     { cwd: "..", encoding: "utf8" },
   )
     .trim()
-    .split(" ");
-  await page.getByLabel("Организация").fill(org);
-  await page.getByLabel("Логин").fill(login);
-  await page.getByLabel("Пароль").fill(password);
+    .split(" ")[3];
   await page.getByLabel("Код из приложения").fill(otp);
   await page.getByRole("button", { name: "Войти" }).click();
   if (!queue) return;

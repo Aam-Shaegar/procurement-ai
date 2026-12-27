@@ -36,14 +36,19 @@ class Base:
 
     def actor(self, login: str, mfa: bool = False) -> Actor:
         row = self.db.execute(
-            "SELECT m.* FROM members m JOIN organizations o USING(org) WHERE login=%s AND m.enabled AND o.enabled FOR SHARE",
+            """SELECT m.login,m.roles,m.max_amount,m.category,m.epoch
+            FROM organizations o JOIN members m USING(org)
+            WHERE m.login=%s AND m.enabled AND o.enabled FOR SHARE""",
             (login,),
         ).fetchone()
         if not row:
             raise Failure("Доступ отозван", 403)
+        return self.member_actor(row, mfa)
+
+    def member_actor(self, row: dict[str, Any], mfa: bool) -> Actor:
         return Actor(
             self.org,
-            login,
+            row["login"],
             frozenset(Role(role) for role in row["roles"]),
             row["max_amount"],
             row["category"],

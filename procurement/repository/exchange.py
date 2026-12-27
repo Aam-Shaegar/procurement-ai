@@ -17,12 +17,14 @@ class ExchangeRepository(CabinetRepository):
 
     def connector(self, hashed: str) -> Actor:
         row = self.db.execute(
-            "SELECT login FROM connectors JOIN members USING(org,login,epoch) WHERE digest=%s AND enabled",
+            """SELECT m.login,m.roles,m.max_amount,m.category,m.epoch
+            FROM organizations o JOIN members m USING(org) JOIN connectors c USING(org,login,epoch)
+            WHERE o.enabled AND m.enabled AND c.digest=%s FOR SHARE""",
             (hashed,),
         ).fetchone()
         if not row:
             raise Failure("Доступ коннектора отозван", 401)
-        return self.actor(row["login"])
+        return self.member_actor(row, False)
 
     def existing(self, scenario: str) -> dict | None:
         return self.db.execute(

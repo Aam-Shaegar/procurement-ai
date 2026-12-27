@@ -91,12 +91,15 @@ class AccessRepository(CalculationRepository):
 
     def resolve(self, digest: str) -> Actor:
         row = self.db.execute(
-            "SELECT s.login,s.mfa FROM sessions s JOIN members m USING(org,login,epoch) WHERE s.digest=%s AND s.expires>now() AND m.enabled",
+            """SELECT m.login,m.roles,m.max_amount,m.category,m.epoch,s.mfa
+            FROM organizations o JOIN members m USING(org) JOIN sessions s USING(org,login,epoch)
+            WHERE o.enabled AND m.enabled AND s.digest=%s AND s.expires>clock_timestamp()
+            FOR SHARE""",
             (digest,),
         ).fetchone()
         if not row:
             raise Failure("Сессия истекла или отозвана", 401)
-        return self.actor(row["login"], row["mfa"])
+        return self.member_actor(row, row["mfa"])
 
     def logout(self, digest: str) -> None:
         row = self.db.execute(

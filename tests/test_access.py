@@ -1,4 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from queue import Queue
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -89,3 +92,56 @@ def test_code_spans_boundary(monkeypatch):
     monkeypatch.setattr(code, "sleep", waited.append)
     assert code.active_code(seed) == pyotp.TOTP(seed).at(600)
     assert waited == pytest.approx([0.1])
+
+
+@pytest.mark.parametrize("channel", ["session", "connector"])
+@pytest.mark.parametrize("operation", ["change_access", "revoke_key", "disable", "rollback"])
+def test_authority_cannot_cross_revocation(db, tenant, channel, operation):
+    buyer, _ = tenant
+    owner = Actor(buyer.org, "owner", frozenset({Role.OWNER}), mfa=True)
+    bridge = Actor(buyer.org, "bridge", frozenset({Role.CONNECTOR}))
+    digest = uuid4().hex
+    target = buyer if channel == "session" else bridge
+    with db.transaction(buyer.org) as store:
+        store.add_member(owner, "disabled", "", buyer.user)
+        if channel == "session":
+            store.start_session(buyer.user, digest, 1, buyer.epoch)
+        else:
+            store.add_member(bridge, "disabled", "", owner.user)
+            store.register_connector(owner, bridge.user, digest)
+    started = Queue()
+
+    def concurrent_read():
+        with db.transaction(buyer.org) as store:
+            started.put(store.db.info.backend_pid)
+            return store.resolve(digest) if channel == "session" else store.connector(digest)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with (
+            db.transaction(buyer.org) as store,
+            store.db.transaction(force_rollback=operation == "rollback"),
+        ):
+            changed = (
+                replace(target, roles=frozenset({Role.MANAGER})) if channel == "session" else target
+            )
+            if operation == "revoke_key":
+                if channel == "session":
+                    store.logout(digest)
+                else:
+                    store.register_connector(owner, bridge.user, uuid4().hex)
+            else:
+                store.change_access(owner, changed, operation != "disable")
+            pending = pool.submit(concurrent_read)
+            pid = started.get(timeout=5)
+            until = monotonic() + 3
+            while not store.one("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s)) AS locked", (pid,))[
+                "locked"
+            ]:
+                assert monotonic() < until and not pending.done()
+                sleep(0.01)
+        if operation == "rollback":
+            assert pending.result(timeout=5) == replace(target, mfa=channel == "session")
+            return
+        with pytest.raises(Failure) as denied:
+            pending.result(timeout=5)
+    assert denied.value.status == 401
