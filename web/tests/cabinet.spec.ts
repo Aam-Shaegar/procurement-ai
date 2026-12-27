@@ -61,6 +61,17 @@ test("PR-07 · два независимых сеанса и новая реви
   await capture(buyer, "matrix");
   await buyer.getByRole("button", { name: /C-58/ }).click();
   await expect(buyer.getByText(/нужно 8.8, предложено 5.8/)).toBeVisible();
+  const conflict = buyer.getByRole("dialog");
+  await expect(
+    conflict.getByRole("button", { name: /C-58/, pressed: true }),
+  ).toBeVisible();
+  await conflict.getByLabel("Обоснование решения").fill("Проверяю запрет");
+  await expect(
+    conflict.getByRole("button", { name: "Подтвердить", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    conflict.getByRole("button", { name: "Разрешить аналог" }),
+  ).toBeDisabled();
   await capture(buyer, "review");
   await buyer.keyboard.press("Escape");
   const stopped = await buyer.request.post("/v1/scenarios", {
@@ -216,7 +227,6 @@ test("PR-07 · два независимых сеанса и новая реви
     finance.getByRole("button", { name: "Прочитать все" }),
   ).toBeDisabled();
   await finance.keyboard.press("Escape");
-  await finance.close();
   await buyer
     .getByRole("navigation")
     .getByRole("button", { name: "Заявки", exact: true })
@@ -262,6 +272,7 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(otherPrice).toHaveValue("");
   await expect(submit).toBeDisabled();
   await price.selectOption("price");
+  await buyer.getByRole("combobox", { name: "Валюта" }).selectOption("CNY");
   await buyer.getByLabel("Доставка за заказ").fill("0");
   await buyer.getByLabel("Подтверждаю новую схему").check();
   await submit.click();
@@ -278,6 +289,15 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(buyer.getByLabel("Подтверждаю новую схему")).toHaveCount(0);
   await buyer.getByRole("button", { name: "Матрица цен" }).click();
   await expect(buyer.getByText("Идентично")).toHaveCount(2);
+  await expect(buyer.getByText(/2\s?000 CNY/)).toBeVisible();
+  await finance
+    .getByRole("navigation")
+    .getByRole("button", { name: "Заявки", exact: true })
+    .click();
+  await finance.getByRole("button", { name: /Дополнительная партия/ }).click();
+  await finance.getByRole("button", { name: "Матрица цен" }).click();
+  await expect(finance.getByText(/2\s?000 CNY/)).toBeVisible();
+  await finance.close();
   const analyst = await browser.newPage();
   await login(analyst, "analyst", false);
   await expect(

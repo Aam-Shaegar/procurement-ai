@@ -22,6 +22,7 @@ import {
   type Context,
   type Matrix,
   type Match,
+  type Money,
   type Offer,
   type Row,
   type Pair,
@@ -45,6 +46,18 @@ const fieldNames: Record<keyof Spec, string> = {
   coating: "Покрытие",
   pitch: "Шаг, мм",
 };
+function priceText(price: Money | null) {
+  if (!price) return "Нет цены";
+  return price.currency === "RUB"
+    ? rub(price.amount)
+    : qty(price.amount) + " " + price.currency;
+}
+function differs(reference: Spec, actual: Spec, field: keyof Spec) {
+  if (!reference[field]) return false;
+  return field === "pitch"
+    ? Number(reference.pitch) !== Number(actual.pitch)
+    : reference[field] !== actual[field];
+}
 function Comparison({ reference, offer }: { reference: Spec; offer: Offer }) {
   return (
     <table className="spec">
@@ -61,9 +74,7 @@ function Comparison({ reference, offer }: { reference: Spec; offer: Offer }) {
           .map((k) => (
             <tr
               key={k}
-              className={
-                reference[k] && reference[k] !== offer.spec[k] ? "diff" : ""
-              }
+              className={differs(reference, offer.spec, k) ? "diff" : ""}
             >
               <td>{fieldNames[k]}</td>
               <td>{reference[k] || "—"}</td>
@@ -95,7 +106,11 @@ export function ReviewPanel({
   const [note, setNote] = useState("");
   useEffect(() => {
     let active = true;
-    api<Match>("/matches", "POST", { ...version(work), code: row.code })
+    api<Match>("/matches", "POST", {
+      ...version(work),
+      code: row.code,
+      offer: initial,
+    })
       .then((m) => {
         if (active) setData(m);
       })
@@ -105,12 +120,21 @@ export function ReviewPanel({
     return () => {
       active = false;
     };
-  }, [work, row.code]);
-  const pair =
-    data?.pairs.find((p) => p.offer.id === selected) ?? data?.pairs[0];
+  }, [work, row.code, initial]);
+  const pair = selected
+    ? data?.pairs.find((p) => p.offer.id === selected)
+    : data?.pairs[0];
   const historic = pair ? data?.evidence.prices[pair.offer.id] : undefined;
   const original = data?.evidence.rows.find((r) => r.id === pair?.offer.id);
   const offer = pair?.offer;
+  const blocked = (action: string) => {
+    if (!offer || !["exact", "analog"].includes(action)) return false;
+    return (Object.keys(fieldNames) as (keyof Spec)[]).some(
+      (field) =>
+        differs(row.body.spec, offer.spec, field) &&
+        !(action === "analog" && field === "coating" && offer.spec.coating),
+    );
+  };
   const decide = async (action: string) => {
     if (!offer) return;
     setLoading(true);
@@ -153,6 +177,12 @@ export function ReviewPanel({
           <Loading />
         ) : data && pair && offer ? (
           <>
+            {data.count > data.pairs.length && (
+              <p className="muted">
+                Показано {data.pairs.length} из {qty(data.count)}. Откройте
+                нужную цену в матрице для проверки её строки.
+              </p>
+            )}
             <div className="pills pick">
               {data.pairs.map((p) => (
                 <button
@@ -163,6 +193,7 @@ export function ReviewPanel({
                     setNote("");
                   }}
                   className={offer.id === p.offer.id ? "active" : ""}
+                  aria-pressed={offer.id === p.offer.id}
                 >
                   {p.offer.supplier} · {p.offer.sku}
                 </button>
@@ -284,13 +315,7 @@ export function ReviewPanel({
                         <button
                           key={item}
                           className={i === 0 ? "primary" : ""}
-                          disabled={
-                            loading ||
-                            !note.trim() ||
-                            (i < 2 &&
-                              (!offer.spec.strength ||
-                                offer.spec.strength !== row.body.spec.strength))
-                          }
+                          disabled={loading || !note.trim() || blocked(item)}
                           onClick={() => decide(item)}
                         >
                           {
@@ -336,11 +361,7 @@ function PriceCell({
       title={pair.reason}
     >
       <span className="cost">
-        {offer.price
-          ? offer.price.currency === "RUB"
-            ? rub(offer.price.amount)
-            : qty(offer.price.amount) + " " + offer.price.currency
-          : "Нет цены"}
+        {priceText(offer.price)}
         {chosen && <BadgeCheck />}
       </span>
       <span>
@@ -577,10 +598,7 @@ export function Offers({
                                     />
                                   ) : (
                                     <div>
-                                      {p.offer.sku} ·{" "}
-                                      {p.offer.price
-                                        ? rub(p.offer.price.amount)
-                                        : "Нет цены"}{" "}
+                                      {p.offer.sku} · {priceText(p.offer.price)}{" "}
                                       <State name={p.verdict} />
                                     </div>
                                   )}

@@ -136,6 +136,11 @@ def test_http_flow(db, imports):
             command = {**version, "code": cell["code"]}
             found = await buyer.post("/v1/matches", json=command)
             assert found.json()["count"] == 1
+            missing = await buyer.post("/v1/matches", json={**command, "offer": "unknown"})
+            assert missing.status_code == 404
+            key = cell["pairs"][0]["offer"]["id"]
+            detail = await buyer.post("/v1/matches", json={**command, "offer": key})
+            assert detail.status_code == 200 and detail.json()["pairs"][0]["offer"]["id"] == key
             review = await buyer.post(
                 "/v1/reviews",
                 json={

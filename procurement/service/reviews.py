@@ -50,7 +50,9 @@ class ReviewService:
     relevance: Callable[[Line, Offer], float]
     trial: Trial | None = None
 
-    def match(self, actor: Actor, request_id: str, revision: int, code: str) -> dict:
+    def match(
+        self, actor: Actor, request_id: str, revision: int, code: str, offer: str | None = None
+    ) -> dict:
         actor.require(Role.EXPERT, Role.BUYER, Role.MANAGER)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
@@ -60,6 +62,11 @@ class ReviewService:
                 raise Failure("Нет такой позиции", 404)
             pairs = store.line_pairs(snapshot, [code])
             selected = sorted(pairs, key=lambda p: (-self.relevance(line, p.offer), p.offer.id))[:100]
+            if offer and not any(pair.offer.id == offer for pair in selected):
+                requested = next((pair for pair in pairs if pair.offer.id == offer), None)
+                if requested is None:
+                    raise Failure("Нет такой пары в текущем снимке", 404)
+                selected[-1] = requested
             evidence = store.evidence(request_id, code, [p.offer.id for p in selected])
             history = store.history_prices(request_id, snapshot.revision.warehouse, line)
         evidence["prices"] = {

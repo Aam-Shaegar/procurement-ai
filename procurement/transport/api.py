@@ -122,6 +122,7 @@ class NewImport(Version):
 
 class Match(Version):
     code: Short
+    offer: Key | None = None
 
 
 class Choices(Version):
@@ -391,7 +392,9 @@ def router(services: Services, secure: bool) -> APIRouter:
 
     @api.post("/matches", response_model=view.Suggestions, openapi_extra=CHANGE)
     def matches(data: Match, actor: Signed):
-        return response(services.reviews.match(actor, data.request_id, data.revision, data.code))
+        return response(
+            services.reviews.match(actor, data.request_id, data.revision, data.code, data.offer)
+        )
 
     @api.post("/reviews", response_model=dict[str, int], openapi_extra=CHANGE)
     def reviews(data: Choices, actor: Signed):
