@@ -5,6 +5,8 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
+from procurement.runtime import database_url
+
 IMMUTABLE = {
     "items",
     "catalogs",
@@ -27,7 +29,7 @@ IMMUTABLE = {
 
 def migrate(dsn: str, through: int | None = None, role: str = "procurement_app") -> list[str]:
     applied = []
-    with psycopg.connect(dsn) as db:
+    with psycopg.connect(database_url(dsn), connect_timeout=5) as db:
         db.execute("SELECT pg_advisory_xact_lock(792501)")
         db.execute(
             "CREATE TABLE IF NOT EXISTS migrations(name text PRIMARY KEY, digest text NOT NULL, applied timestamptz DEFAULT now())"

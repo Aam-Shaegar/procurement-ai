@@ -1,6 +1,9 @@
 import json
+import runpy
+import sys
 from pathlib import Path
 
+import psycopg
 import pytest
 import yaml
 
@@ -94,3 +97,44 @@ def test_lab_builds_each_image_only_once():
     assert services["worker"]["image"] == services["api"]["image"]
     assert services["worker"]["pull_policy"] == "never"
     assert services["login"]["image"] == services["bootstrap"]["image"]
+
+
+@pytest.mark.parametrize(
+    "path,variable",
+    [
+        ("procurement/repository/migrate.py", "MIGRATION_URL"),
+        ("scripts/contract.py", "CONTRACT_DSN"),
+        ("scripts/probe.py", "DATABASE_URL"),
+        ("scripts/probe.py", "S3_ENDPOINT"),
+    ],
+)
+def test_direct_commands_validate_before_connecting(path, variable, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Подключение до проверки адресов")
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("S3_ENDPOINT", "https://objects.example")
+    monkeypatch.setenv("DATABASE_URL", "host=db sslmode=verify-full")
+    monkeypatch.setenv(variable, "http://objects.example" if variable == "S3_ENDPOINT" else "host=db")
+    monkeypatch.setattr(psycopg, "connect", forbidden)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            path,
+            "--org",
+            "org",
+            "--reference",
+            "case-17",
+            "--name",
+            "Учебный",
+            "--effective",
+            "2026-01-01",
+            "--allowance",
+            "10",
+            "--monthly",
+            "1",
+        ],
+    )
+    with pytest.raises(ValueError, match="PostgreSQL|HTTPS"):
+        runpy.run_path(path, run_name="__main__")

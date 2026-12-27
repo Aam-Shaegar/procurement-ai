@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 
 from procurement.domain.types import Failure, Money
 from procurement.repository.accounts import Accounts
+from procurement.runtime import database_url
 
 
 def subscribe(
@@ -30,7 +31,7 @@ def subscribe(
         raise Failure("Проверьте начало месяца, тариф, основание и лимит")
     Money(monthly)
     Money(setup)
-    with psycopg.connect(dsn, row_factory=dict_row) as conn:
+    with psycopg.connect(database_url(dsn), row_factory=dict_row, connect_timeout=5) as conn:
         conn.execute(
             "SELECT set_config('app.org',%s,true),set_config('TimeZone',%s,true)",
             (org, os.getenv("APP_ZONE", "Europe/Moscow")),

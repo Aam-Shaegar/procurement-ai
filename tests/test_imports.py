@@ -1,3 +1,4 @@
+import hashlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -122,3 +123,43 @@ def test_template_changed_between_requests(db, tenant, imports):
         assert store.template("А")["mapping"]["price"] == 2
         assert store.current("18").batches == {"А": key}
         assert store.one("SELECT count(*) n FROM usage_entries")["n"] == 2
+
+
+def test_revoked_during_preview_creates_no_object(db, tenant, imports, monkeypatch):
+    buyer, _ = tenant
+    data = Path("examples/a.csv").read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    read = imports.reader.read
+
+    def revoke(*args):
+        sheets = read(*args)
+        with db.transaction(buyer.org) as store:
+            store.db.execute("UPDATE members SET enabled=false WHERE login=%s", (buyer.user,))
+        return sheets
+
+    monkeypatch.setattr(imports.reader, "read", revoke)
+    with pytest.raises(Failure, match="Доступ отозван"):
+        imports.upload(buyer, "a.csv", data)
+    with db.transaction(buyer.org) as store:
+        assert not store.db.execute("SELECT id FROM files").fetchall()
+    assert not imports.objects.client.list_objects_v2(
+        Bucket=imports.objects.bucket, Prefix=f"{buyer.org}/{digest}"
+    ).get("Contents")
+
+
+def test_failed_storage_rolls_back_metadata_and_notice(db, tenant, imports, monkeypatch):
+    buyer, _ = tenant
+    data = Path("examples/a.csv").read_bytes()
+
+    def unavailable(*args):
+        raise Failure("Хранилище недоступно", 503)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(imports.objects, "put", unavailable)
+        with pytest.raises(Failure, match="Хранилище недоступно"):
+            imports.upload(buyer, "a.csv", data)
+    with db.transaction(buyer.org) as store:
+        assert not store.db.execute("SELECT id FROM files").fetchall()
+        assert not store.db.execute("SELECT id FROM events WHERE kind='uploaded'").fetchall()
+    saved = imports.upload(buyer, "a.csv", data)
+    assert imports.objects.get(buyer.org, saved["digest"]) == data

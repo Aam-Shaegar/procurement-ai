@@ -5,6 +5,7 @@ from uuid import uuid4
 import psycopg
 
 from procurement.adapters.files import S3
+from procurement.runtime import database_url, endpoint
 
 
 def check(objects: S3) -> None:
@@ -21,8 +22,9 @@ def check(objects: S3) -> None:
 
 
 if __name__ == "__main__":
-    with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as conn:
+    url = endpoint(os.environ["S3_ENDPOINT"])
+    with psycopg.connect(database_url(os.environ["DATABASE_URL"]), connect_timeout=5) as conn:
         conn.execute("SELECT id FROM requests LIMIT 0")
         conn.execute("SELECT job FROM usage_entries LIMIT 0")
-    check(S3(os.environ["S3_ENDPOINT"], os.environ["S3_BUCKET"]))
+    check(S3(url, os.environ["S3_BUCKET"]))
     print("PostgreSQL и S3 доступны. Запись, чтение и удаление проверены")

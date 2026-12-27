@@ -62,10 +62,11 @@ class Imports:
             raise Failure("Укажите имя файла без пути")
         digest = hashlib.sha256(data).hexdigest()
         sheets = preview(self.reader.read(data, name))
-        self.objects.put(actor.org, digest, data)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
-            return store.register_file(actor, digest, name, len(data), sheets)
+            saved = store.register_file(actor, digest, name, len(data), sheets)
+            self.objects.put(actor.org, digest, data)
+            return saved
 
     def metadata(self, actor: Actor, file_id: str) -> dict:
         actor.require(Role.BUYER, Role.OPERATOR)
