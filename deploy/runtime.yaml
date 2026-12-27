@@ -58,8 +58,23 @@ services:
       - source: inference
         target: runtime
     networks: [model]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8021/ready',timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  model-gateway:
+    <<: *runtime
+    profiles: [inference]
+    image: ${WEB_IMAGE:?web digest}
+    networks: [model, model_ingress]
+    depends_on:
+      inference:
+        condition: service_healthy
+    volumes:
+      - ./inference.conf:/etc/nginx/nginx.conf:ro
     ports:
-      - "127.0.0.1:${INFERENCE_PORT:-18021}:8021"
+      - "127.0.0.1:${INFERENCE_PORT:-18021}:8080"
 secrets:
   migration:
     file: ${CREDENTIALS_DIR:?secret directory}/migration
@@ -71,5 +86,6 @@ secrets:
     file: ${CREDENTIALS_DIR:?secret directory}/inference
 networks:
   application:
+  model_ingress:
   model:
     internal: true

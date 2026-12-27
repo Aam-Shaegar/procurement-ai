@@ -36,7 +36,9 @@ def run() -> None:
             "MFA_KEY": Fernet.generate_key().decode(),
         }
         subprocess.run(
-            [sys.executable, "-m", "scripts.demo", "--org", org, "--out", file], check=True, env=env
+            [sys.executable, "-m", "scripts.demo", "--org", org, "--out", file, "--previous"],
+            check=True,
+            env=env,
         )
         process = subprocess.Popen(
             [

@@ -26,7 +26,7 @@ from procurement.service.ports import Calculation
 from procurement.service.reviews import Review
 
 
-def examples(services, actor, request_id: str) -> None:
+def examples(services, actor, request_id: str, title: str = "Крепёж для сборочного цеха") -> None:
     deadline = services.today() + timedelta(days=14)
 
     def upload(name):
@@ -41,7 +41,7 @@ def examples(services, actor, request_id: str) -> None:
         Revision(
             request_id, 1, "north", deadline, actor.user, lines, ("А", "Б", "В"), Money(Decimal(12000))
         ),
-        "Крепёж для сборочного цеха",
+        title,
     )
     worker = ImportWorker(services.imports, SizeIndex)
     for n, (name, supplier) in enumerate(zip("abc", "АБВ", strict=True), 1):
@@ -62,7 +62,7 @@ def examples(services, actor, request_id: str) -> None:
             raise RuntimeError("Импорт примера не завершился")
     version = 4
     for pair in services.reviews.match(actor, request_id, version, lines[0].code)["pairs"]:
-        if pair.offer.supplier in {"А", "Б"}:
+        if pair.offer.supplier in {"А", "Б"} and pair.verdict != Verdict.EXACT:
             choice = Review(
                 lines[0].code, pair.offer.id, Verdict.EXACT, "Проверена синтетическая спецификация"
             )
@@ -85,7 +85,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--org", default="demo")
     parser.add_argument("--out", type=Path, default=Path(".local/demo.json"))
-    parser.add_argument("--empty", action="store_true")
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument("--empty", action="store_true")
+    start.add_argument("--previous", action="store_true")
     args = parser.parse_args()
     if os.getenv("APP_ENV") not in {"lab", "test"} or args.out.exists():
         raise SystemExit("Требуется учебная среда и новый путь для закрытого файла доступа")
@@ -131,6 +133,8 @@ def main():
         if not args.empty:
             with database.transaction(args.org) as store:
                 actor = store.actor("buyer", True)
+            if args.previous:
+                examples(services, actor, "16", "Предыдущая закупка")
             examples(services, actor, "17")
         print("Учебная организация создана, учётные записи сохранены в закрытом файле")
     finally:

@@ -78,7 +78,7 @@ test("PR-07 · два независимых сеанса и новая реви
     headers: { "X-Procurement": "1" },
     data: {
       request_id: "17",
-      revision: 6,
+      revision: 4,
       key: "PR09",
       policy: { tolerance: 5, seconds: 1e-10 },
     },
@@ -130,10 +130,32 @@ test("PR-07 · два независимых сеанса и новая реви
   await buyer.getByLabel("Количество, шт.").fill("1250");
   await buyer.getByRole("button", { name: "Сохранить количество" }).click();
   await expect(buyer.getByText("Количество сохранено")).toBeVisible();
+  const approval = lead.waitForResponse(
+    (r) => r.url().endsWith("/v1/approvals") && r.request().method() === "POST",
+  );
   await lead.getByRole("button", { name: "Утвердить", exact: true }).click();
+  const stale = await approval;
+  expect(stale.request().postDataJSON().revision).toBe(4);
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).current).toBe(5);
   await expect(lead.getByRole("alert")).toContainText("Заявка изменилась");
   await expect(lead.getByRole("alert")).toContainText(/1\s?200 → 1\s?250/);
   await capture(lead, "conflict");
+  const finance = await browser.newPage();
+  await login(finance, "finance", false);
+  await expect(
+    finance.getByRole("heading", { name: "Заявки на закупку" }),
+  ).toBeVisible();
+  for (const revision of [4, 5]) {
+    const blocked = await finance.request.post("/v1/exports", {
+      headers: { "X-Procurement": "1" },
+      data: { request_id: "17", revision, scenario: "PR09", key: "blocked" },
+    });
+    expect(blocked.status()).toBe(409);
+  }
+  const pending = await finance.request.get("/v1/exports?request_id=17");
+  expect(pending.status()).toBe(200);
+  expect(await pending.json()).toEqual([]);
   await lead.getByRole("button", { name: "Обновить версию" }).click();
   await expect(
     lead.getByText("Для этой версии не выбран сценарий"),
@@ -154,12 +176,18 @@ test("PR-07 · два независимых сеанса и новая реви
   await expect(
     buyer.getByText("Версия передана на согласование"),
   ).toBeVisible();
+  const next = await lead.request.get("/v1/requests/17");
+  expect((await next.json()).request).toMatchObject({
+    number: 5,
+    phase: "pending",
+  });
   await lead.getByRole("button", { name: "Обновить заявку" }).click();
   await lead.getByLabel("Комментарий к решению").fill("Утверждаю новую версию");
   await lead.getByRole("button", { name: "Утвердить", exact: true }).click();
   await expect(lead.getByText("Корзина утверждена")).toBeVisible();
-  const finance = await browser.newPage();
-  await login(finance, "finance");
+  await finance
+    .getByRole("button", { name: /Крепёж для сборочного цеха/ })
+    .click();
   const download = finance.waitForEvent("download");
   await finance.getByRole("button", { name: "Скачать XLSX" }).click();
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);

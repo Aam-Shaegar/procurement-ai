@@ -84,7 +84,18 @@ def test_idempotent_seed(tmp_path):
     assert not complete(users - {"buyer"}, True, path)
 
 
-@pytest.mark.parametrize("path", ["deploy/compose.yaml", "deploy/nginx.conf"])
+def test_inference_has_no_external_network_or_public_binding():
+    spec = yaml.safe_load(Path("deploy/runtime.yaml").read_text())
+    model = spec["services"]["inference"]
+    gateway = spec["services"]["model-gateway"]
+    assert model["networks"] == ["model"] and spec["networks"]["model"]["internal"]
+    assert "ports" not in model
+    assert gateway["networks"] == ["model", "model_ingress"]
+    assert gateway["ports"] == ["127.0.0.1:${INFERENCE_PORT:-18021}:8080"]
+    assert gateway["profiles"] == model["profiles"] == ["inference"]
+
+
+@pytest.mark.parametrize("path", ["deploy/compose.yaml", "deploy/nginx.conf", "deploy/inference.conf"])
 def test_no_deployment_comments(path):
     with pytest.raises(ValueError, match="Комментарий"):
         inspect_file(path, b"# comment")
