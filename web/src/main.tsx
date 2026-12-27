@@ -55,6 +55,7 @@ import {
 import { Admin, Support } from "./settings";
 import { Enrollment } from "./enrollment";
 import "./style.css";
+import "./company.css";
 
 function Login({
   logged,
@@ -449,7 +450,15 @@ function WorkspaceView({ page, ctx }: { page: string; ctx: Context }) {
   );
 }
 
-function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
+function Dashboard({
+  user,
+  logout,
+  reload,
+}: {
+  user: Profile;
+  logout: () => void;
+  reload: () => Promise<void>;
+}) {
   const [hash, setHash] = useState(location.hash);
   const [work, setWork] = useState<Workspace>();
   const [menu, toggle] = useState(false);
@@ -663,7 +672,7 @@ function Dashboard({ user, logout }: { user: Profile; logout: () => void }) {
             ))}
           {page === "analytics" && <Analytics />}
           {page === "billing" && <Billing />}
-          {page === "settings" && <Admin />}
+          {page === "settings" && <Admin profile={user} reload={reload} />}
           {page === "support" && <Support />}
           {page === "none" && (
             <Empty>Для этой роли доступен сервисный API</Empty>
@@ -718,6 +727,7 @@ function App() {
     <Dashboard
       key={JSON.stringify([user.actor.org, user.actor.user])}
       user={user}
+      reload={me}
       logout={logout}
     />
   ) : (

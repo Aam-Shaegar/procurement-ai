@@ -10,10 +10,11 @@ from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBea
 from pydantic import BeforeValidator, Field, SecretStr, field_validator
 from pydantic_core import to_jsonable_python
 
+from procurement.domain.company import Preferences, Supplier
 from procurement.domain.imports import ImportCommand, Layout, Terms
 from procurement.domain.settlement import Acceptance, Arrival
-from procurement.domain.types import Actor, Failure, Money, Receipt, Revision, Role, Warehouse
-from procurement.service.access import Access
+from procurement.domain.types import Actor, Failure, Money, Policy, Receipt, Revision, Role, Warehouse
+from procurement.service.access import Access, digest
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
 from procurement.service.enrollment import CompanyInput, Enrollment
@@ -131,9 +132,44 @@ class Invite(Member, NewPassword):
 
 
 class Rules(Input):
-    quota: int = Field(ge=0, le=100_000_000)
+    config_version: int | None = Field(None, gt=0, strict=True)
+    quota: int = Field(ge=0, le=100_000_000, strict=True)
     separate: bool = Field(strict=True)
     warehouse: Warehouse | None = None
+
+
+class SupplierInput(Input):
+    name: Short
+    freight: Decimal | None = Field(None, ge=0, max_digits=15, decimal_places=2)
+    included: bool = Field(True, strict=True)
+    vat: int = Field(0, ge=0, le=100, strict=True)
+    currency: Literal["RUB", "USD", "EUR", "CNY"] = "RUB"
+    order_min: Decimal = Field(Decimal(0), ge=0, max_digits=15, decimal_places=2)
+
+
+class CalculationDefaults(Input):
+    tolerance: int = Field(ge=0, le=100, strict=True)
+    split: bool = Field(strict=True)
+    penalty: Decimal = Field(ge=0, le=1000000, decimal_places=2)
+    objective: Literal["cost", "suppliers", "current"]
+    seconds: float = Field(ge=0.001, le=120, strict=True)
+
+
+class CompanySettings(Input):
+    config_version: int = Field(gt=0, strict=True)
+    name: Short
+    restricted: bool = Field(strict=True)
+    onec: bool = Field(strict=True)
+    suppliers: list[SupplierInput] = Field(max_length=500)
+    policy: CalculationDefaults
+
+    def preferences(self) -> Preferences:
+        return Preferences(
+            suppliers=tuple(Supplier(**supplier.model_dump()) for supplier in self.suppliers),
+            restricted=self.restricted,
+            onec=self.onec,
+            policy=Policy(**self.policy.model_dump()),
+        )
 
 
 class NewRequest(Input):
@@ -249,10 +285,21 @@ def response(data, code: int = 200) -> JSONResponse:
     return JSONResponse(to_jsonable_python(data), status_code=code)
 
 
+def cabinet_id(token: str) -> str:
+    return digest("cabinet/" + token)
+
+
+def check_tab(request: Request, token: str) -> None:
+    expected = request.headers.get("X-Cabinet")
+    if expected is not None and expected != cabinet_id(token):
+        raise Failure("В другой вкладке изменился сеанс. Обновите страницу", 401)
+
+
 def session_check(access: Access):
     cookie = APIKeyCookie(name=COOKIE, auto_error=False)
 
-    def actor(token: Annotated[str | None, Depends(cookie)]) -> Actor:
+    def actor(request: Request, token: Annotated[str | None, Depends(cookie)]) -> Actor:
+        check_tab(request, token or "")
         return access.session(token or "")
 
     return actor
@@ -265,6 +312,7 @@ def router(services: Services, secure: bool) -> APIRouter:
 
     def authenticated(token: str):
         out = response({"authenticated": True}, 201)
+        out.headers["X-Cabinet"] = cabinet_id(token)
         out.set_cookie(
             COOKIE, token, max_age=28800, secure=secure, httponly=True, samesite="strict", path="/"
         )
@@ -313,14 +361,17 @@ def router(services: Services, secure: bool) -> APIRouter:
 
     @api.delete("/sessions", status_code=204, openapi_extra=CHANGE)
     def logout(request: Request):
+        check_tab(request, request.cookies.get(COOKIE, ""))
         services.access.logout(request.cookies.get(COOKIE, ""))
         out = Response(status_code=204)
         out.delete_cookie(COOKIE, path="/", secure=secure, httponly=True, samesite="strict")
         return out
 
     @api.get("/me", response_model=view.Profile)
-    def profile(actor: Signed):
-        return response(services.cabinet.profile(actor))
+    def profile(actor: Signed, request: Request):
+        out = response(services.cabinet.profile(actor))
+        out.headers["X-Cabinet"] = cabinet_id(request.cookies[COOKIE])
+        return out
 
     @api.get("/analytics", response_model=view.Analytics)
     def analytics(actor: Signed):
@@ -378,7 +429,12 @@ def router(services: Services, secure: bool) -> APIRouter:
 
     @api.put("/settings", status_code=204, openapi_extra=CHANGE)
     def configure(data: Rules, actor: Signed):
-        services.access.configure(actor, data.separate, data.quota, data.warehouse)
+        services.access.configure(actor, data.separate, data.quota, data.warehouse, data.config_version)
+        return Response(status_code=204)
+
+    @api.put("/settings/company", status_code=204, openapi_extra=CHANGE)
+    def preferences(data: CompanySettings, actor: Signed):
+        services.access.company(actor, data.config_version, data.name, data.preferences())
         return Response(status_code=204)
 
     @api.get("/requests", response_model=list[view.QueueEntry])

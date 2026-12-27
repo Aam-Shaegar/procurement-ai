@@ -22,6 +22,7 @@ import {
   type Uploaded,
 } from "./api";
 import { Empty, Modal } from "./common";
+import { SupplierFields, SupplierPicker } from "./defaults";
 
 const columns: Record<string, string> = {
   sku: "Артикул / код",
@@ -83,7 +84,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
   const [template, setTemplate] = useState<Template>();
   const layout = manual ?? (page && suggested(page, template));
   const [accept, setAccept] = useState(false);
-  const [unknown, setUnknown] = useState(false);
+  const preset = user.preferences?.suppliers.find((v) => v.name === supplier);
   const [confirm, setConfirm] = useState(false);
   const [success, inform] = useState("");
   const headers = page?.sample[(layout?.header || 1) - 1] || [];
@@ -146,7 +147,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
     try {
       if (ctx) {
         const currency = form.get("currency");
-        const freight = unknown
+        const freight = form.has("unknown")
           ? null
           : { amount: String(form.get("freight")), currency };
         const response = await api<{ job: string }>("/imports", "POST", {
@@ -171,15 +172,20 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
         setFile(undefined);
         setConfirm(false);
       } else {
+        const vendors = form.getAll("supplier").map(String);
+        const suppliers = vendors.length
+          ? vendors
+          : String(form.get("suppliers") || "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+        if (!suppliers.length) throw new Error("Добавьте поставщика к заявке");
         const response = await api<{ id: string }>("/requests", "POST", {
           id: form.get("id"),
           title: form.get("title"),
           warehouse: form.get("warehouse"),
           due: form.get("due"),
-          suppliers: String(form.get("suppliers"))
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
+          suppliers,
           budget: form.get("budget") || null,
           file_id: file.id,
           layout,
@@ -236,10 +242,6 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
             <input type="date" name="due" required defaultValue={future(14)} />
           </label>
           <label>
-            Поставщики по приоритету
-            <input name="suppliers" required placeholder="А, Б, В" />
-          </label>
-          <label>
             Бюджет, ₽
             <input
               name="budget"
@@ -249,6 +251,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
               placeholder="Без лимита"
             />
           </label>
+          <SupplierPicker preferences={user.preferences} />
         </div>
       )}
       {ctx && (
@@ -429,7 +432,7 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
               </table>
             </div>
             {ctx && (
-              <div className="formgrid">
+              <div className="formgrid" key={supplier}>
                 <label>
                   Цена действует до
                   <input
@@ -448,60 +451,13 @@ export function FileForm({ user, ctx, created, initial }: ImportProps) {
                     defaultValue={ctx.work.request.due}
                   />
                 </label>
-                <label>
-                  Валюта
-                  <select name="currency">
-                    {["RUB", "USD", "EUR", "CNY"].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  НДС, %
-                  <input
-                    type="number"
-                    name="vat"
-                    min={0}
-                    max={100}
-                    defaultValue={0}
-                    required
-                  />
-                </label>
-                <label>
-                  Доставка за заказ
-                  <input
-                    type="number"
-                    name="freight"
-                    disabled={unknown}
-                    placeholder="0, если включена"
-                    min={0}
-                    step=".01"
-                    required
-                  />
-                </label>
-                <label>
-                  Минимум заказа
-                  <input
-                    type="number"
-                    name="order_min"
-                    min={0}
-                    step=".01"
-                    defaultValue={0}
-                    required
-                  />
-                </label>
-                <label className="check">
-                  <input type="checkbox" name="included" defaultChecked />
-                  Налог включён в цену
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={unknown}
-                    onChange={(e) => setUnknown(e.target.checked)}
-                  />
-                  Доставка неизвестна
-                </label>
+                {preset && (
+                  <p className="muted grid-full">
+                    Условия взяты из справочника. Сверьте их с этим прайсом
+                    перед загрузкой.
+                  </p>
+                )}
+                <SupplierFields supplier={preset} />
               </div>
             )}
             {required.some((k) => layout.mapping[k] === undefined) && (

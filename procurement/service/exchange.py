@@ -14,6 +14,7 @@ from procurement.service.ports import OrderGateway, Procurement
 
 
 class ExchangeStore(Procurement, Protocol):
+    def require_onec(self) -> None: ...
     def event(self, actor: str, kind: str, subject: str, details: dict) -> int: ...
     def register_connector(self, actor: Actor, login: str, secret: str) -> None: ...
     def connector(self, hashed: str) -> Actor: ...
@@ -58,6 +59,7 @@ class Exchange:
         secret = secrets.token_urlsafe(32)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
+            store.require_onec()
             store.register_connector(actor, login, digest(secret))
         return actor.org + "." + secret
 
@@ -65,6 +67,7 @@ class Exchange:
         org, hashed = split(token)
         with self.database.transaction(org) as store:
             member = store.connector(hashed)
+            store.require_onec()
             allowed = store.allow("bridge:" + member.user, 240)
         if not allowed:
             raise Failure("Лимит обмена исчерпан", 429)
@@ -114,6 +117,8 @@ class Exchange:
             raise Failure("Неизвестный канал заказа")
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
+            if channel == "onec":
+                store.require_onec()
             current = store.load_revision(request_id, revision, True)
             if current.selected != scenario:
                 raise Failure("Выберите согласованный сценарий", 409)
@@ -149,6 +154,7 @@ class Exchange:
         actor.require(Role.CONNECTOR)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
+            store.require_onec()
             return store.outstanding()
 
     def confirm(self, actor: Actor, receipt: Receipt, error: str = "") -> dict:
@@ -157,6 +163,7 @@ class Exchange:
             raise Failure("Передайте номер документа или ошибку")
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
+            store.require_onec()
             return store.acknowledge(actor, receipt, error, "onec")
 
     def confirm_file(self, actor: Actor, receipt: Receipt) -> dict:

@@ -18,7 +18,6 @@ import {
   day,
   describe,
   has,
-  objective,
   phase,
   qty,
   rub,
@@ -28,6 +27,7 @@ import {
   type Context,
   type Result,
 } from "./api";
+import { PolicyFields, readPolicy } from "./defaults";
 import { Empty, Modal, scenarioName, State } from "./common";
 
 export function SummaryCards({ ctx }: { ctx: Context }) {
@@ -107,13 +107,7 @@ export function CalculatorDialog({
         onSubmit={(e) => {
           e.preventDefault();
           const inputs = new FormData(e.currentTarget);
-          const policy = {
-            tolerance: Number(inputs.get("tolerance")),
-            penalty: String(inputs.get("penalty")),
-            split: inputs.has("split"),
-            objective: inputs.get("objective"),
-            seconds: Number(inputs.get("seconds")),
-          };
+          const policy = readPolicy(inputs);
           close();
           go("scenarios");
           run(async () => {
@@ -126,56 +120,7 @@ export function CalculatorDialog({
           }, "Расчёт завершён");
         }}
       >
-        <label>
-          Цель расчёта
-          <select name="objective">
-            {Object.entries(objective).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="formgrid">
-          <label>
-            Допуск излишка, %
-            <input
-              type="number"
-              name="tolerance"
-              defaultValue={5}
-              min={0}
-              max={100}
-              required
-            />
-          </label>
-          <label>
-            Штраф, ₽ за лишнюю шт.
-            <input
-              type="number"
-              name="penalty"
-              step=".01"
-              defaultValue={0}
-              min={0}
-              required
-            />
-          </label>
-        </div>
-        <label>
-          Лимит времени, с
-          <input
-            type="number"
-            min="0.001"
-            max={120}
-            step="any"
-            name="seconds"
-            defaultValue={15}
-            required
-          />
-        </label>
-        <label className="check">
-          <input name="split" type="checkbox" />
-          Разрешить дробление строки
-        </label>
+        <PolicyFields policy={ctx.user.preferences?.policy} />
         <p className="notice">
           <Info />
           Порядок приоритета · {work.request.suppliers.join(" → ")}. Сначала

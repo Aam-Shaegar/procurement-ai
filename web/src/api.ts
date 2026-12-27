@@ -10,8 +10,24 @@ export type Role =
   | "connector";
 export type Actor = { user: string; roles: Role[]; org: string; limit: string };
 export type Warehouse = { id: string; name: string; division: string };
+export type Supplier = {
+  name: string;
+  freight: string | null;
+  included: boolean;
+  vat: number;
+  currency: string;
+  order_min: string;
+};
+export type Preferences = {
+  suppliers: Supplier[];
+  onec: boolean;
+  restricted: boolean;
+  policy: Policy;
+};
 export type Profile = {
   actor: Actor;
+  preferences?: Preferences;
+  config_version: number;
   warehouses: Warehouse[];
   name: string;
   rules: string;
@@ -231,6 +247,30 @@ export class ApiError extends Error {
     super(text);
   }
 }
+let cabinet = "";
+export async function request(path: string, init: RequestInit = {}) {
+  const expected = cabinet;
+  const response = await fetch("/v1" + path, {
+    ...init,
+    credentials: "same-origin",
+    headers: {
+      ...init.headers,
+      "X-Procurement": "1",
+      ...(expected ? { "X-Cabinet": expected } : {}),
+    },
+  });
+  if (expected !== cabinet)
+    throw new Error("Сеанс изменился. Обновите страницу");
+  if (response.ok) {
+    if (path === "/sessions" && init.method === "DELETE") cabinet = "";
+    else cabinet = response.headers.get("X-Cabinet") || cabinet;
+  } else if (response.status === 401 && expected) {
+    cabinet = "";
+    window.dispatchEvent(new Event("sessionexpired"));
+  }
+  return response;
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -238,12 +278,10 @@ export async function api<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const multipart = body instanceof FormData;
-  const resp = await fetch("/v1" + path, {
+  const resp = await request(path, {
     method,
     signal,
-    credentials: "same-origin",
     headers: {
-      "X-Procurement": "1",
       ...(!multipart && body ? { "Content-Type": "application/json" } : {}),
     },
     body: multipart ? body : body ? JSON.stringify(body) : undefined,
@@ -253,8 +291,6 @@ export async function api<T>(
     .json()
     .catch(() => ({ message: "Сервис не ответил. Проверьте соединение." }));
   if (!resp.ok) {
-    if (resp.status === 401 && path !== "/sessions" && path !== "/me")
-      window.dispatchEvent(new Event("sessionexpired"));
     const fields = data.fields
       ?.map((field: string[]) => field.slice(1).join("."))
       .join(", ");

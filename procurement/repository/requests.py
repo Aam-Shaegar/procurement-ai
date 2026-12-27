@@ -20,7 +20,8 @@ from procurement.domain.types import (
     Scenario,
     Verdict,
 )
-from procurement.repository.base import Base, body
+from procurement.repository.base import body
+from procurement.repository.company import CompanyRepository
 from procurement.service.ports import Calculation, Snapshot
 
 LINES = TypeAdapter(Line)
@@ -29,7 +30,7 @@ RESULT = TypeAdapter(Scenario)
 POLICY = TypeAdapter(Policy)
 
 
-class Requests(Base):
+class Requests(CompanyRepository):
     def write_catalog(self, request: Revision) -> str:
         catalog = uuid4().hex
         self.db.execute("INSERT INTO catalogs(id,request_id) VALUES(%s,%s)", (catalog, request.id))

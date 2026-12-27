@@ -1,6 +1,8 @@
 from datetime import datetime
 
+from procurement.domain.company import Preferences
 from procurement.domain.types import Actor, Failure, Organization, Warehouse
+from procurement.repository.base import body
 from procurement.repository.calculations import CalculationRepository
 
 
@@ -101,8 +103,13 @@ class AccessRepository(CalculationRepository):
     def bootstrap(self, organization: Organization, warehouse: Warehouse) -> None:
         self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,211))", (self.org,))
         result = self.db.execute(
-            "INSERT INTO organizations(name,separate,quota) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
-            (organization.name, organization.separate, organization.quota),
+            "INSERT INTO organizations(name,separate,quota,preferences) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            (
+                organization.name,
+                organization.separate,
+                organization.quota,
+                body(Preferences(onec=organization.onec)),
+            ),
         )
         if not result.rowcount:
             raise Failure("Организация уже существует", 409)
@@ -122,7 +129,10 @@ class AccessRepository(CalculationRepository):
         active = self.plan(self.period())
         if quota > active["quota"] and active["allowance"] is not None and quota > active["allowance"]:
             raise Failure("Указанный лимит выше договора", 409)
-        self.db.execute("UPDATE organizations SET separate=%s,quota=%s", (separate, quota))
+        self.db.execute(
+            "UPDATE organizations SET separate=%s,quota=%s,config_version=config_version+1",
+            (separate, quota),
+        )
         self.event(by, "rules_updated", self.org, {"separate": separate, "quota": quota})
 
     def add_member(
@@ -219,7 +229,8 @@ class AccessRepository(CalculationRepository):
                 """SELECT login,roles,category,max_amount,issuer,expires FROM enrollments
                 WHERE issuer IS NOT NULL AND expires>clock_timestamp() ORDER BY login"""
             ).fetchall(),
-            "organization": self.one("SELECT name,separate,quota FROM organizations"),
+            "organization": self.one("SELECT name,separate,quota,config_version FROM organizations"),
+            "preferences": self.preferences(),
             "members": self.db.execute(
                 "SELECT login,roles,max_amount,category,enabled FROM members ORDER BY login"
             ).fetchall(),

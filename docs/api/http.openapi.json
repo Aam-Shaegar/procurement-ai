@@ -511,6 +511,58 @@
         "title": "CalculateInput",
         "type": "object"
       },
+      "CalculationDefaults": {
+        "additionalProperties": false,
+        "properties": {
+          "objective": {
+            "enum": [
+              "cost",
+              "suppliers",
+              "current"
+            ],
+            "title": "Objective",
+            "type": "string"
+          },
+          "penalty": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Penalty"
+          },
+          "seconds": {
+            "maximum": 120.0,
+            "minimum": 0.001,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "split": {
+            "title": "Split",
+            "type": "boolean"
+          },
+          "tolerance": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Tolerance",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tolerance",
+          "split",
+          "penalty",
+          "objective",
+          "seconds"
+        ],
+        "title": "CalculationDefaults",
+        "type": "object"
+      },
       "CalculationInfo": {
         "properties": {
           "active": {
@@ -608,6 +660,51 @@
           "choices"
         ],
         "title": "Choices",
+        "type": "object"
+      },
+      "CompanySettings": {
+        "additionalProperties": false,
+        "properties": {
+          "config_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "onec": {
+            "title": "Onec",
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CalculationDefaults"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "suppliers": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierInput"
+            },
+            "maxItems": 500,
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "config_version",
+          "name",
+          "restricted",
+          "onec",
+          "suppliers",
+          "policy"
+        ],
+        "title": "CompanySettings",
         "type": "object"
       },
       "Complete": {
@@ -2132,6 +2229,40 @@
         "title": "Policy",
         "type": "object"
       },
+      "Preferences": {
+        "properties": {
+          "onec": {
+            "default": true,
+            "title": "Onec",
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy-Output",
+            "default": {
+              "objective": "cost",
+              "penalty": "0",
+              "seconds": 15,
+              "split": false,
+              "tolerance": 5
+            }
+          },
+          "restricted": {
+            "default": false,
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "suppliers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Supplier"
+            },
+            "title": "Suppliers",
+            "type": "array"
+          }
+        },
+        "title": "Preferences",
+        "type": "object"
+      },
       "Preview": {
         "properties": {
           "header": {
@@ -2231,9 +2362,16 @@
           "actor": {
             "$ref": "#/components/schemas/Actor"
           },
+          "config_version": {
+            "title": "Config Version",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/Preferences"
           },
           "rules": {
             "title": "Rules",
@@ -2628,6 +2766,18 @@
       "Rules": {
         "additionalProperties": false,
         "properties": {
+          "config_version": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
+          },
           "quota": {
             "maximum": 100000000.0,
             "minimum": 0.0,
@@ -2751,6 +2901,9 @@
             "additionalProperties": true,
             "title": "Organization",
             "type": "object"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/Preferences"
           },
           "warehouses": {
             "items": {
@@ -3078,6 +3231,123 @@
           "expired"
         ],
         "title": "Summary",
+        "type": "object"
+      },
+      "Supplier": {
+        "properties": {
+          "currency": {
+            "default": "RUB",
+            "enum": [
+              "RUB",
+              "USD",
+              "EUR",
+              "CNY"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "freight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freight"
+          },
+          "included": {
+            "default": true,
+            "title": "Included",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order_min": {
+            "default": "0",
+            "title": "Order Min",
+            "type": "string"
+          },
+          "vat": {
+            "default": 0,
+            "title": "Vat",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Supplier",
+        "type": "object"
+      },
+      "SupplierInput": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "default": "RUB",
+            "enum": [
+              "RUB",
+              "USD",
+              "EUR",
+              "CNY"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "freight": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freight"
+          },
+          "included": {
+            "default": true,
+            "title": "Included",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_min": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Order Min"
+          },
+          "vat": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Vat",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SupplierInput",
         "type": "object"
       },
       "Template": {
@@ -8400,6 +8670,133 @@
           }
         ],
         "summary": "Configure"
+      }
+    },
+    "/v1/settings/company": {
+      "put": {
+        "operationId": "preferences_v1_settings_company_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Procurement",
+            "required": true,
+            "schema": {
+              "const": "1",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте размер и формат тела"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Требуется новый вход"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Нет прав или защитного заголовка"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Объект не найден"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте изменения и актуальность версии"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Слишком большой запрос"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте условия и поля ввода"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Достигнут лимит запросов"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Проверьте состояние операции перед повтором"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preferences"
       }
     },
     "/v1/settings/connectors/{login}": {

@@ -54,6 +54,7 @@ class Organization:
     name: str
     separate: bool = True
     quota: int = 200000
+    onec: bool = True
 
 
 @dataclass(frozen=True, slots=True)

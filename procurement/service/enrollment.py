@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from procurement.domain.company import label
 from procurement.domain.types import Actor, Failure, Organization, Role, Warehouse
 from procurement.service.access import AccessStore, digest, split
 
@@ -99,11 +100,9 @@ class Enrollment:
             raise Failure("Задайте пароль от 14 до 256 знаков")
         if (row["issuer"] is None) != (company is not None):
             raise Failure("Проверьте назначение приглашения")
-        if company and any(
-            not value.strip() or len(value) > 96
-            for value in (company.name, company.warehouse, company.division)
-        ):
-            raise Failure("Заполните название, склад и подразделение")
+        if company:
+            for value in (company.name, company.warehouse, company.division):
+                label(value)
         encoded, encrypted, counter = self.factors.finish(org + "." + hashed, proof, otp, password)
         value = secrets.token_urlsafe(32)
         with self.database.transaction(org) as store:
@@ -114,7 +113,7 @@ class Enrollment:
                 if company.purchase:
                     roles = roles.union({Role.BUYER, Role.OPERATOR, Role.EXPERT})
                 store.bootstrap(
-                    Organization(org, company.name),
+                    Organization(org, company.name, onec=False),
                     Warehouse("main", company.warehouse, company.division),
                 )
             member = Actor(org, current["login"], roles, current["max_amount"], current["category"])

@@ -2,6 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, NotRequired, TypedDict
 
+from procurement.domain.company import Preferences
 from procurement.domain.imports import Layout
 from procurement.domain.types import (
     Actor,
@@ -242,12 +243,15 @@ class SettlementView(TypedDict):
 class Profile(TypedDict):
     actor: Actor
     name: str
+    config_version: NotRequired[int]
+    preferences: NotRequired[Preferences]
     rules: str
     warehouses: list[Warehouse]
 
 
 class Settings(TypedDict):
     organization: dict
+    preferences: NotRequired[Preferences]
     invitations: NotRequired[list[dict]]
     members: list[dict]
     warehouses: list[Warehouse]

@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
+from procurement.domain.company import Preferences, label
 from procurement.domain.types import Actor, Failure, Organization, Role, Warehouse
 
 
@@ -28,6 +29,8 @@ class AccessStore(Protocol):
     def settings(self) -> dict: ...
     def add_warehouse(self, warehouse: Warehouse, by: str) -> None: ...
     def set_rules(self, separate: bool, quota: int, by: str) -> None: ...
+    def lock_company(self, actor: Actor, version: int | None) -> None: ...
+    def save_preferences(self, actor: Actor, name: str, preferences: Preferences) -> None: ...
     def allow(self, key: str, limit: int) -> bool: ...
 
 
@@ -144,10 +147,27 @@ class Access:
             store.check_actor(actor)
             return store.settings()
 
-    def configure(self, actor: Actor, separate: bool, quota: int, warehouse: Warehouse | None) -> None:
+    def company(self, actor: Actor, version: int, name: str, preferences: Preferences) -> None:
         actor.require(Role.OWNER, privileged=True)
+        label(name)
         with self.database.transaction(actor.org) as store:
-            store.check_actor(actor)
+            store.lock_company(actor, version)
+            store.save_preferences(actor, name, preferences)
+
+    def configure(
+        self,
+        actor: Actor,
+        separate: bool,
+        quota: int,
+        warehouse: Warehouse | None,
+        version: int | None = None,
+    ) -> None:
+        actor.require(Role.OWNER, privileged=True)
+        if warehouse:
+            for value in (warehouse.id, warehouse.name, warehouse.division):
+                label(value)
+        with self.database.transaction(actor.org) as store:
+            store.lock_company(actor, version)
             store.set_rules(separate, quota, actor.user)
             if warehouse:
                 store.add_warehouse(warehouse, actor.user)

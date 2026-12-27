@@ -349,6 +349,7 @@ test("PR-07 · два независимых сеанса и новая реви
   const admin = await browser.newPage();
   await login(admin, "admin", false);
   await admin.getByRole("button", { name: "Настройки", exact: true }).click();
+  await admin.getByRole("button", { name: /^Команда \d/ }).click();
   await admin.getByRole("button", { name: /bridge/ }).click();
   await admin.getByRole("button", { name: "Выпустить токен 1С" }).click();
   await admin.getByRole("button", { name: "Подтвердить замену" }).click();

@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { Download, FileSpreadsheet, RefreshCw, Send } from "lucide-react";
-import { api, has, version, when, type Context, type Workspace } from "./api";
+import {
+  api,
+  has,
+  request as cabinetRequest,
+  version,
+  when,
+  type Context,
+  type Workspace,
+} from "./api";
 import { Loading, Modal } from "./common";
 
 type Channel = "file" | "onec";
@@ -63,6 +71,7 @@ export function Transfer({ ctx }: { ctx: Context }) {
   const [error, setError] = useState("");
   const [choice, choose] = useState<Channel>();
   const authorized = has(user, "accountant");
+  const integrated = user.preferences?.onec === true;
   const allowed =
     ["approved", "exporting", "sent", "received"].includes(request.phase) &&
     has(user, "accountant", "buyer", "manager");
@@ -107,7 +116,7 @@ export function Transfer({ ctx }: { ctx: Context }) {
         scenario,
         ...(supplier ? { supplier } : {}),
       });
-      const response = await fetch("/v1/orders.xlsx?" + query);
+      const response = await cabinetRequest("/orders.xlsx?" + query);
       if (!response.ok)
         throw new Error(
           (await response.json()).message || "Выгрузка недоступна",
@@ -202,20 +211,27 @@ export function Transfer({ ctx }: { ctx: Context }) {
               )}
             </div>
           ))}
-          {authorized && rows.some((r) => r.state === "failed") && (
-            <button disabled={busy} onClick={() => send("onec")}>
-              <RefreshCw />
-              Повторить незавершённые
-            </button>
-          )}
+          {authorized &&
+            integrated &&
+            rows.some((r) => r.state === "failed") && (
+              <button disabled={busy} onClick={() => send("onec")}>
+                <RefreshCw />
+                Повторить незавершённые
+              </button>
+            )}
         </>
       ) : authorized ? (
         <div className="actions wrap">
-          <button className="primary" onClick={() => choose("onec")}>
-            <Send />
-            Передать в 1С
-          </button>
-          <button onClick={() => choose("file")}>
+          {integrated && (
+            <button className="primary" onClick={() => choose("onec")}>
+              <Send />
+              Передать в 1С
+            </button>
+          )}
+          <button
+            className={integrated ? "" : "primary"}
+            onClick={() => choose("file")}
+          >
             <FileSpreadsheet />
             Оформить файлами
           </button>

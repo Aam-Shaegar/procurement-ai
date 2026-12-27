@@ -1,7 +1,7 @@
 from psycopg import sql
 
 from procurement.domain.rules import judge
-from procurement.domain.types import RULES, Actor, Verdict
+from procurement.domain.types import RULES, Actor, Role, Verdict
 from procurement.repository.access import AccessRepository
 from procurement.repository.requests import LINES, OFFERS
 
@@ -55,9 +55,18 @@ def parameters(head):
 
 class CabinetRepository(AccessRepository):
     def profile(self, actor: Actor) -> dict:
+        organization = self.one("SELECT name,config_version FROM organizations")
+        settings = (
+            self.preferences()
+            if actor.roles.intersection(
+                {Role.OWNER, Role.OPERATOR, Role.BUYER, Role.ACCOUNTANT, Role.MANAGER, Role.EXPERT}
+            )
+            else None
+        )
         return {
             "actor": actor,
-            "name": self.one("SELECT name FROM organizations")["name"],
+            **organization,
+            **({"preferences": settings} if settings else {}),
             "warehouses": self.db.execute(
                 "SELECT id,name,division FROM warehouses ORDER BY name"
             ).fetchall(),

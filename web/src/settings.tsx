@@ -7,26 +7,31 @@ import {
   when,
   type Job,
   type Role,
-  type Warehouse,
+  type Profile,
 } from "./api";
 import { Empty, Loading, Modal } from "./common";
 import { Diagnostics, type Health } from "./operations";
 import { OneTimeCode, type Invitation } from "./enrollment";
 
-type Member = {
-  login: string;
-  roles: Role[];
-  max_amount: string;
-  enabled: boolean;
-  category: string;
-};
-type Settings = {
-  organization: { name: string; separate: boolean; quota: number };
-  members: Member[];
-  invitations: (Member & { expires: string; issuer: string })[];
-  warehouses: Warehouse[];
-};
-export function Admin() {
+import {
+  Company,
+  Sections,
+  Suppliers,
+  remaining,
+  type Settings,
+  type Section,
+  type Member,
+} from "./company";
+
+export function Admin({
+  profile,
+  reload,
+}: {
+  profile: Profile;
+  reload: () => Promise<void>;
+}) {
+  const [section, go] = useState<Section>("company");
+  const [notice, inform] = useState("");
   const [data, setData] = useState<Settings>();
   const [error, setError] = useState("");
   const [seed, saveSeed] = useState("");
@@ -58,6 +63,22 @@ export function Admin() {
     api<Settings>("/settings")
       .then(setData)
       .catch((e) => setError(e.message));
+  const refresh = async () => {
+    setError("");
+    inform("");
+    const [updated] = await Promise.all([api<Settings>("/settings"), reload()]);
+    setData(updated);
+    inform("Настройки сохранены");
+  };
+  const reread = async () => {
+    setError("");
+    inform("");
+    try {
+      await Promise.all([load(), reload()]);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const invite = async (body: unknown) => {
     working(true);
     setError("");
@@ -107,129 +128,120 @@ export function Admin() {
   };
   return (
     <>
-      <h1>Настройки</h1>
+      <div className="pagehead">
+        <h1>Настройки</h1>
+        <div className="actions wrap">
+          {notice && (
+            <span className="saved" role="status">
+              {notice}
+            </span>
+          )}
+          <button onClick={reread} disabled={busy}>
+            <RefreshCw />
+            Обновить
+          </button>
+        </div>
+      </div>
       {error && !user && <p className="error">{error}</p>}
       {data ? (
         <>
-          <section className="card panel stack">
-            <div className="between">
-              <h2>Пользователи</h2>
-              <button
-                className="primary"
-                onClick={() => {
-                  setError("");
-                  offer(true);
-                  showReset(false);
-                  edit({
-                    login: "",
-                    roles: ["buyer"],
-                    max_amount: "0",
-                    category: "fasteners",
-                    enabled: true,
-                  });
-                }}
-              >
-                <Plus />
-                Пригласить
-              </button>
-            </div>
-            <p className="muted">
-              Сотрудник задаёт свой пароль и подключает второй фактор при первом
-              входе. Приглашение действует сутки.
-            </p>
-            {data.invitations.map((i) => (
-              <div key={i.login} className="between pending-member">
-                <span>
-                  <b>{i.login}</b> ·{" "}
-                  {i.roles.map((r) => roleName[r]).join(", ")}
-                  <br />
-                  <small>Ожидает активации до {when(i.expires)}</small>
-                </span>
-                <button disabled={busy} onClick={() => withdraw(i.login)}>
-                  Отозвать
+          <Sections
+            data={data}
+            section={section}
+            go={(value) => {
+              go(value);
+              inform("");
+              setError("");
+            }}
+          />
+          {section === "company" && (
+            <Company
+              org={profile.actor.org}
+              data={data}
+              go={go}
+              refresh={refresh}
+            />
+          )}
+          {section === "suppliers" && (
+            <Suppliers data={data} refresh={refresh} />
+          )}
+          {section === "team" && (
+            <section className="card panel stack">
+              <div className="between wrap">
+                <h2>Пользователи</h2>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setError("");
+                    offer(true);
+                    showReset(false);
+                    edit({
+                      login: "",
+                      roles: ["buyer"],
+                      max_amount: "0",
+                      category: "fasteners",
+                      enabled: true,
+                    });
+                  }}
+                >
+                  <Plus />
+                  Пригласить
                 </button>
               </div>
-            ))}
-            {data.members.map((member) => (
-              <button
-                key={member.login}
-                className="history"
-                onClick={() => {
-                  offer(false);
-                  setError("");
-                  confirmRotation(false);
-                  showReset(false);
-                  edit(member);
-                }}
-              >
-                <ShieldCheck />
-                <b>{member.login}</b>
-                <span>{member.roles.map((r) => roleName[r]).join(" · ")}</span>
-                <small>{member.enabled ? "Активен" : "Доступ закрыт"}</small>
-              </button>
-            ))}
-          </section>
-          <section className="card panel">
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const fields = new FormData(e.currentTarget);
-                save("/settings", {
-                  quota: Number(fields.get("quota")),
-                  separate: fields.has("separate"),
-                  warehouse: fields.get("id")
-                    ? {
-                        id: fields.get("id"),
-                        name: fields.get("name"),
-                        division: fields.get("division"),
-                      }
-                    : null,
-                });
-              }}
-            >
-              <h2>Правила организации</h2>
-              <label>
-                Лимит строк за месяц
-                <input
-                  name="quota"
-                  defaultValue={data.organization.quota}
-                  type="number"
-                  min={0}
-                  required
-                />
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  name="separate"
-                  defaultChecked={data.organization.separate}
-                />
-                Запретить согласование инициатором
-              </label>
-              <h3>Склады</h3>
-              <span>
-                {data.warehouses
-                  .map((w) => w.name + " · " + w.division)
-                  .join(", ")}
-              </span>
-              <div className="formgrid">
-                <label>
-                  Код нового склада
-                  <input name="id" />
-                </label>
-                <label>
-                  Название
-                  <input name="name" />
-                </label>
-                <label>
-                  Подразделение
-                  <input name="division" />
-                </label>
-              </div>
-              <button disabled={busy}>Сохранить настройки</button>
-            </form>
-          </section>
+              <p className="muted">
+                Сотрудник задаёт свой пароль и подключает второй фактор при
+                первом входе. Приглашение действует сутки.
+              </p>
+              {remaining(data).length > 0 && (
+                <div className="notice">
+                  Для закупки ещё нужны ·{" "}
+                  {remaining(data)
+                    .map((r) => roleName[r])
+                    .join(", ")}
+                </div>
+              )}
+              {(data.invitations ?? []).map((i) => (
+                <div key={i.login} className="between pending-member">
+                  <span>
+                    <b>{i.login}</b> ·{" "}
+                    {i.roles.map((r) => roleName[r]).join(", ")}
+                    <br />
+                    <small>Ожидает активации до {when(i.expires)}</small>
+                  </span>
+                  <button disabled={busy} onClick={() => withdraw(i.login)}>
+                    Отозвать
+                  </button>
+                </div>
+              ))}
+              {data.members.map((member) => (
+                <button
+                  key={member.login}
+                  disabled={member.login === profile.actor.user}
+                  className="history"
+                  onClick={() => {
+                    offer(false);
+                    setError("");
+                    confirmRotation(false);
+                    showReset(false);
+                    edit(member);
+                  }}
+                >
+                  <ShieldCheck />
+                  <b>{member.login}</b>
+                  <span>
+                    {member.roles.map((r) => roleName[r]).join(" · ")}
+                  </span>
+                  <small>
+                    {member.login === profile.actor.user
+                      ? "Это вы"
+                      : member.enabled
+                        ? "Активен"
+                        : "Доступ закрыт"}
+                  </small>
+                </button>
+              ))}
+            </section>
+          )}
         </>
       ) : (
         <Loading />
@@ -326,7 +338,8 @@ export function Admin() {
               }}
             >
               {error && <p className="error">{error}</p>}
-              {user.enabled &&
+              {data?.preferences.onec &&
+                user.enabled &&
                 user.login &&
                 user.roles.length === 1 &&
                 user.roles[0] === "connector" && (
@@ -353,6 +366,7 @@ export function Admin() {
                 <input
                   name="login"
                   required
+                  maxLength={96}
                   defaultValue={user.login}
                   readOnly={!!user.login}
                 />
@@ -400,7 +414,13 @@ export function Admin() {
               </small>
               <div className="formgrid">
                 {(Object.keys(roleName) as Role[])
-                  .filter((r) => !inviting || r !== "connector")
+                  .filter(
+                    (r) =>
+                      r !== "connector" ||
+                      (!inviting &&
+                        (data?.preferences.onec ||
+                          user.roles.includes("connector"))),
+                  )
                   .map((r) => (
                     <label key={r} className="check">
                       <input
