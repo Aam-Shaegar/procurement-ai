@@ -1,0 +1,400 @@
+{
+  "components": {
+    "schemas": {
+      "Batch": {
+        "additionalProperties": false,
+        "properties": {
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Offers",
+            "type": "array"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "maxLength": 2048,
+            "title": "Schema Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "schema_version",
+          "reference",
+          "offers"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sku": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Sku",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/Properties"
+          }
+        },
+        "required": [
+          "id",
+          "sku",
+          "name",
+          "spec"
+        ],
+        "title": "Item",
+        "type": "object"
+      },
+      "Prediction": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "maxLength": 2048,
+            "title": "Artifact",
+            "type": "string"
+          },
+          "model_version": {
+            "maxLength": 2048,
+            "title": "Model Version",
+            "type": "string"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/Score"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "request_id": {
+            "maxLength": 2048,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "required_strength": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Strength"
+          }
+        },
+        "required": [
+          "request_id",
+          "model_version",
+          "required_strength",
+          "artifact",
+          "pairs"
+        ],
+        "title": "Prediction",
+        "type": "object"
+      },
+      "Properties": {
+        "additionalProperties": false,
+        "properties": {
+          "coating": {
+            "default": "",
+            "maxLength": 96,
+            "title": "Coating",
+            "type": "string"
+          },
+          "diameter": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diameter"
+          },
+          "kind": {
+            "maxLength": 96,
+            "title": "Kind",
+            "type": "string"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "pitch": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "pattern": "^\\d+(?:\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pitch"
+          },
+          "standard": {
+            "default": "",
+            "maxLength": 96,
+            "title": "Standard",
+            "type": "string"
+          },
+          "strength": {
+            "anyOf": [
+              {
+                "maxLength": 96,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strength"
+          },
+          "version": {
+            "default": 1,
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "diameter",
+          "length",
+          "strength"
+        ],
+        "title": "Properties",
+        "type": "object"
+      },
+      "Score": {
+        "additionalProperties": false,
+        "properties": {
+          "lexical": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Lexical",
+            "type": "number"
+          },
+          "mismatches": {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "title": "Mismatches",
+            "type": "array"
+          },
+          "offer": {
+            "maxLength": 2048,
+            "title": "Offer",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          },
+          "strength": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strength"
+          },
+          "uncertain": {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "title": "Uncertain",
+            "type": "array"
+          },
+          "vector": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Vector",
+            "type": "number"
+          }
+        },
+        "required": [
+          "offer",
+          "score",
+          "strength",
+          "lexical",
+          "vector",
+          "mismatches",
+          "uncertain"
+        ],
+        "title": "Score",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Procurement · оценка пар",
+    "version": "1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/ml/v1/score-pairs": {
+      "post": {
+        "operationId": "score_ml_v1_score_pairs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prediction"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response 403 Score Ml V1 Score Pairs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response 409 Score Ml V1 Score Pairs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response 413 Score Ml V1 Score Pairs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response 422 Score Ml V1 Score Pairs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Score"
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Ready Ready Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ready"
+      }
+    }
+  }
+}

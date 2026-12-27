@@ -31,6 +31,7 @@ def run() -> None:
             "APP_ENV": "test",
             "WORKER_ORGS": org,
             "E2E_USERS": file,
+            "E2E_AUDIT": str(Path(work, "checked")),
             "E2E_URL": url,
             "MFA_KEY": Fernet.generate_key().decode(),
         }
@@ -42,7 +43,7 @@ def run() -> None:
                 sys.executable,
                 "-m",
                 "uvicorn",
-                "procurement.app:create",
+                "tests.wire:create",
                 "--factory",
                 "--host",
                 "127.0.0.1",
@@ -65,6 +66,14 @@ def run() -> None:
             else:
                 raise RuntimeError("Нет готовности API")
             subprocess.run(["npm", "run", "e2e"], cwd="web", env=env, check=True)
+            receipts = Path(env["E2E_AUDIT"]).read_text().splitlines()
+            failed = [line for line in receipts if not line.startswith("checked ")]
+            if failed or not receipts:
+                raise RuntimeError(f"Ответы кабинета нарушают контракт {failed}")
+            if os.getenv("TEST_HTTP_AUDIT"):
+                with Path(os.environ["TEST_HTTP_AUDIT"]).open("a") as out:
+                    print(*receipts, sep="\n", file=out)
+            print("Проверено ответов по OpenAPI", len(receipts), "вариантов", len(set(receipts)))
         finally:
             for child in (worker, process):
                 child.terminate()

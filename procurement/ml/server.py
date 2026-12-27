@@ -94,11 +94,20 @@ def create():
     async def invalid(request: Request, exc: RequestValidationError):
         return JSONResponse({"message": "Проверьте схему признаков"}, status_code=422)
 
-    @app.get("/ready")
+    @app.get("/ready", response_model=dict[str, str])
     def ready():
         return {"version": model["version"], "schema": FEATURE_VERSION}
 
-    @app.post("/ml/v1/score-pairs", response_model=Prediction)
+    @app.post(
+        "/ml/v1/score-pairs",
+        response_model=Prediction,
+        responses={
+            403: {"model": dict[str, str]},
+            409: {"model": dict[str, str]},
+            413: {"model": dict[str, str]},
+            422: {"model": dict[str, str]},
+        },
+    )
     def score(
         batch: Batch, authorization: Annotated[HTTPAuthorizationCredentials | None, Depends(credential)]
     ):

@@ -14,6 +14,7 @@ from procurement.service.imports import ImportWorker
 from procurement.service.matching import SizeIndex
 from scripts.code import active_code
 from tests.test_domain import TODAY
+from tests.wire import Wire
 
 
 def spreadsheet(title, rows):
@@ -35,7 +36,7 @@ def journey(db, imports, services):
     seed = services.access.provision(
         Organization(org, "Разбор"), Warehouse("Центр", "Склад", "Цех"), owner, password
     )
-    app = build(db, imports.objects, services)
+    app = Wire(build(db, imports.objects, services))
 
     def login(user, pwd, secret):
         client = TestClient(app, base_url="https://testserver", headers={"X-Procurement": "1"})

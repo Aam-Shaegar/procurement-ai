@@ -128,11 +128,11 @@ def build(database, objects, services: Services, secure: bool = True) -> FastAPI
             )
         return result
 
-    @app.get("/live")
+    @app.get("/live", response_model=dict[str, str | datetime])
     def live():
         return {"status": "ok", "at": datetime.now(UTC)}
 
-    @app.get("/ready")
+    @app.get("/ready", response_model=dict[str, str], responses={503: {"model": dict[str, str]}})
     def ready():
         with database.pool.connection() as conn:
             conn.execute("SELECT id FROM requests LIMIT 0")

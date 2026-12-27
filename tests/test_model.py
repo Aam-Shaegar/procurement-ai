@@ -16,6 +16,7 @@ from procurement.ml.server import create
 from procurement.ml.train import coefficient, train
 from procurement.service.matching import SizeIndex
 from tests.test_domain import LINE, A, B, C
+from tests.wire import Wire
 
 
 def test_coefficient_precision():
@@ -66,8 +67,9 @@ def test_model_reproduction(tmp_path, monkeypatch):
 
     async def run():
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create()), base_url="http://test"
+            transport=httpx.ASGITransport(app=Wire(create())), base_url="http://test"
         ) as client:
+            assert (await client.get("/ready")).json()["schema"] == FEATURE_VERSION
             response = await client.post(
                 "/ml/v1/score-pairs", json=batch, headers={"Authorization": "wrong"}
             )

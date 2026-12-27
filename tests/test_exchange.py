@@ -18,6 +18,7 @@ from procurement.service.ports import ApprovalCommand, Calculation
 from procurement.service.requests import RequestsService
 from tests.test_cart_pipeline import calculated, prepared
 from tests.test_domain import TODAY
+from tests.wire import Wire
 
 
 def accounts(db, org):
@@ -38,7 +39,7 @@ def test_pr08_lost_receipt_via_http(db, tenant, imports):
         exchange.export(manager, "17", version, "S8", "attempt", TODAY)
     (original,) = exchange.export(buyer, "17", version, "S8", "attempt", TODAY)
     assert original["state"] == "pending"
-    app = build(db, imports.objects, services)
+    app = Wire(build(db, imports.objects, services))
     client = TestClient(app)
     path = "/v1/connector/drafts"
     reply = "/v1/connector/receipts"
@@ -79,6 +80,29 @@ def test_pr08_lost_receipt_via_http(db, tenant, imports):
     with db.transaction(buyer.org) as store:
         assert store.head("17")["phase"] == "sent"
         assert store.one("SELECT count(*) n FROM receipts")["n"] == 1
+    order_path = "/v1/connector/orders/" + draft.key
+    order = client.get(order_path).json()
+    assert order["version"] == 0 and order["draft"]["supplier"] == "Б"
+    row = draft.rows[0]
+    fact = {
+        "key": "F1",
+        "draft": draft.key,
+        "reference": "Д-17",
+        "previous": 0,
+        "rows": [
+            {
+                "code": row.code,
+                "offer": row.offer,
+                "units": row.units,
+                "goods": str(row.goods),
+                "delivery": str(row.delivery),
+                "arrived": services.today().isoformat(),
+            }
+        ],
+    }
+    for _ in range(2):
+        assert client.post("/v1/connector/acceptances", json=fact).json() == {"key": "F1", "version": 1}
+    assert client.get(order_path).json()["version"] == 1
     updated = exchange.token(owner, "bridge")
     assert updated != token
     assert client.get(path).status_code == 401

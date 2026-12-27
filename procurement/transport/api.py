@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
@@ -12,7 +12,7 @@ from pydantic_core import to_jsonable_python
 
 from procurement.domain.imports import ImportCommand, Layout, Terms
 from procurement.domain.settlement import Acceptance, Arrival
-from procurement.domain.types import Actor, Money, Receipt, Revision, Role, Warehouse
+from procurement.domain.types import Actor, Failure, Money, Receipt, Revision, Role, Warehouse
 from procurement.service.access import Access
 from procurement.service.cabinet import Cabinet
 from procurement.service.calculations import Calculations
@@ -23,9 +23,43 @@ from procurement.service.ports import Approve
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import Review, ReviewService
 from procurement.service.settlement import Settlement
+from procurement.transport import responses as view
 from procurement.transport.commands import ApprovalInput, CalculateInput, Input, Key, Note, Version
 
 COOKIE = "procurement_session"
+CHANGE = {
+    "parameters": [
+        {
+            "in": "header",
+            "name": "X-Procurement",
+            "required": True,
+            "schema": {"type": "string", "const": "1"},
+        }
+    ]
+}
+WORKBOOK: dict[int | str, dict[str, Any]] = {
+    200: {
+        "content": {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {"type": "string", "format": "binary"}
+            }
+        }
+    }
+}
+ERRORS: dict[int | str, dict[str, Any]] = {
+    code: {"model": view.Problem, "description": description}
+    for code, description in {
+        400: "Проверьте размер и формат тела",
+        401: "Требуется новый вход",
+        403: "Нет прав или защитного заголовка",
+        404: "Объект не найден",
+        409: "Проверьте изменения и актуальность версии",
+        413: "Слишком большой запрос",
+        422: "Проверьте условия и поля ввода",
+        429: "Достигнут лимит запросов",
+        503: "Проверьте состояние операции перед повтором",
+    }.items()
+}
 Short = Annotated[str, Field(min_length=1, max_length=96)]
 Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 
@@ -174,11 +208,11 @@ def session_check(access: Access):
 
 
 def router(services: Services, secure: bool) -> APIRouter:
-    api = APIRouter(prefix="/v1")
+    api = APIRouter(prefix="/v1", responses=ERRORS)
     principal = session_check(services.access)
     Signed = Annotated[Actor, Depends(principal)]
 
-    @api.post("/sessions")
+    @api.post("/sessions", status_code=201, response_model=dict[str, bool], openapi_extra=CHANGE)
     def login(data: Login, request: Request):
         token = services.access.login(
             data.org,
@@ -193,78 +227,83 @@ def router(services: Services, secure: bool) -> APIRouter:
         )
         return out
 
-    @api.delete("/sessions")
+    @api.delete("/sessions", status_code=204, openapi_extra=CHANGE)
     def logout(request: Request):
         services.access.logout(request.cookies.get(COOKIE, ""))
         out = Response(status_code=204)
         out.delete_cookie(COOKIE, path="/", secure=secure, httponly=True, samesite="strict")
         return out
 
-    @api.get("/me")
+    @api.get("/me", response_model=view.Profile)
     def profile(actor: Signed):
         return response(services.cabinet.profile(actor))
 
-    @api.get("/analytics")
+    @api.get("/analytics", response_model=view.Analytics)
     def analytics(actor: Signed):
         return response(services.settlement.analytics(actor))
 
-    @api.get("/acceptances")
+    @api.get("/acceptances", response_model=view.SettlementView)
     def report_arrivals(actor: Signed, request_id: Key):
         return response({**services.settlement.view(actor, request_id), "today": services.today()})
 
-    @api.post("/acceptances")
+    @api.post("/acceptances", response_model=view.SettlementView, openapi_extra=CHANGE)
     def record_arrival(data: AcceptanceInput, actor: Signed):
         return response(services.settlement.record(actor, data.command(), services.today()))
 
-    @api.get("/billing")
+    @api.get("/billing", response_model=view.Billing)
     def billing(actor: Signed):
         return response(services.operations.billing(actor))
 
-    @api.get("/notices")
+    @api.get("/notices", response_model=view.Inbox)
     def inbox(actor: Signed):
         return response(services.operations.inbox(actor))
 
-    @api.post("/notices/{through}")
+    @api.post("/notices/{through}", response_model=view.Inbox, openapi_extra=CHANGE)
     def mark(actor: Signed, through: int):
         return response(services.operations.inbox(actor, through))
 
-    @api.get("/health")
+    @api.get("/health", response_model=view.Health)
     def health(actor: Signed):
         return response(services.operations.health(actor))
 
-    @api.get("/settings")
+    @api.get("/settings", response_model=view.Settings)
     def settings(actor: Signed):
         return response(services.access.settings(actor))
 
-    @api.post("/settings/members")
+    @api.post("/settings/members", status_code=201, response_model=dict[str, str], openapi_extra=CHANGE)
     def invite(data: Invite, actor: Signed):
         seed = services.access.invite(
             actor, data.member(actor.org), data.password.get_secret_value(), data.enabled
         )
         return response({"totp_seed": seed}, 201)
 
-    @api.post("/settings/members/{login}/credentials")
+    @api.post(
+        "/settings/members/{login}/credentials",
+        status_code=201,
+        response_model=dict[str, str],
+        openapi_extra=CHANGE,
+    )
     def rotate(login: Key, data: NewPassword, actor: Signed):
         seed = services.access.rotate(actor, login, data.password.get_secret_value())
         return response({"totp_seed": seed}, 201)
 
-    @api.put("/settings/members")
+    @api.put("/settings/members", status_code=204, openapi_extra=CHANGE)
     def update(data: Member, actor: Signed):
         services.access.update(actor, data.member(actor.org), data.enabled)
         return Response(status_code=204)
 
-    @api.put("/settings")
+    @api.put("/settings", status_code=204, openapi_extra=CHANGE)
     def configure(data: Rules, actor: Signed):
         services.access.configure(actor, data.separate, data.quota, data.warehouse)
         return Response(status_code=204)
 
-    @api.get("/requests")
+    @api.get("/requests", response_model=list[view.QueueEntry])
     def requests(
         actor: Signed, warehouse: str = "", phase: str = "", search: str = "", offset: Offset = 0
     ):
         return response(services.cabinet.queue(actor, warehouse, phase, search, offset))
 
-    @api.post("/requests")
+    @api.post("/requests", status_code=201, response_model=view.Creation, openapi_extra=CHANGE)
     def create(data: NewRequest, actor: Signed):
         lines = services.imports.demand(actor, data.file_id, data.layout)
         request = Revision(
@@ -280,18 +319,18 @@ def router(services: Services, secure: bool) -> APIRouter:
         services.requests.create(actor, request, data.title)
         return response({"id": data.id, "revision": 1}, 201)
 
-    @api.get("/requests/{request_id}")
+    @api.get("/requests/{request_id}", response_model=view.Workspace)
     def workspace(request_id: Key, actor: Signed):
         return response(services.cabinet.workspace(actor, request_id))
 
-    @api.patch("/requests")
+    @api.patch("/requests", response_model=dict[str, int], openapi_extra=CHANGE)
     def quantity(data: Quantity, actor: Signed):
         revision = services.requests.quantity(
             actor, data.request_id, data.revision, data.code, data.quantity
         )
         return response({"revision": revision})
 
-    @api.get("/requests/{request_id}/matrix")
+    @api.get("/requests/{request_id}/matrix", response_model=view.Matrix)
     def matrix(
         request_id: Key,
         actor: Signed,
@@ -306,22 +345,22 @@ def router(services: Services, secure: bool) -> APIRouter:
             services.cabinet.matrix(actor, request_id, revision, search, scope, order, offset, limit)
         )
 
-    @api.post("/files")
+    @api.post("/files", status_code=201, response_model=view.Upload, openapi_extra=CHANGE)
     def upload(file: UploadFile, actor: Signed):
         return response(
             services.imports.upload(actor, file.filename or "", file.file.read(16 * 1024 * 1024 + 1)),
             201,
         )
 
-    @api.get("/files/{file_id}")
+    @api.get("/files/{file_id}", response_model=view.Upload)
     def metadata(file_id: Key, actor: Signed):
         return response(services.imports.metadata(actor, file_id))
 
-    @api.get("/templates")
+    @api.get("/templates", response_model=view.Template | None)
     def template(supplier: Short, actor: Signed):
         return response(services.cabinet.template(actor, supplier))
 
-    @api.post("/imports", status_code=202)
+    @api.post("/imports", status_code=202, response_model=view.Ticket, openapi_extra=CHANGE)
     def submit_import(data: NewImport, actor: Signed):
         key = services.imports.enqueue(
             actor,
@@ -337,35 +376,35 @@ def router(services: Services, secure: bool) -> APIRouter:
         )
         return response({"job": key, "report": f"/v1/jobs/{key}"}, 202)
 
-    @api.get("/jobs")
+    @api.get("/jobs", response_model=list[view.Job])
     def jobs(actor: Signed):
         return response(services.cabinet.jobs(actor))
 
-    @api.get("/jobs/{key}")
+    @api.get("/jobs/{key}", response_model=view.Job)
     def report(key: Key, actor: Signed, offset: Offset = 0):
         return response(services.calculations.report(actor, key, offset))
 
-    @api.post("/jobs/{key}/{action}")
+    @api.post("/jobs/{key}/{action}", status_code=204, openapi_extra=CHANGE)
     def change_job(key: Key, action: Literal["retry", "cancel"], actor: Signed):
         services.calculations.manage(actor, key, action)
         return Response(status_code=204)
 
-    @api.post("/matches")
+    @api.post("/matches", response_model=view.Suggestions, openapi_extra=CHANGE)
     def matches(data: Match, actor: Signed):
         return response(services.reviews.match(actor, data.request_id, data.revision, data.code))
 
-    @api.post("/reviews")
+    @api.post("/reviews", response_model=dict[str, int], openapi_extra=CHANGE)
     def reviews(data: Choices, actor: Signed):
         return response(
             {"revision": services.reviews.review(actor, data.request_id, data.revision, data.choices)}
         )
 
-    @api.post("/scenarios", status_code=202)
+    @api.post("/scenarios", status_code=202, response_model=view.Ticket, openapi_extra=CHANGE)
     def calculate(data: CalculateInput, actor: Signed):
         key = services.calculations.enqueue(actor, data.command())
         return response({"job": key, "report": f"/v1/jobs/{key}"}, 202)
 
-    @api.post("/submissions")
+    @api.post("/submissions", response_model=dict[str, str], openapi_extra=CHANGE)
     def submit(data: Submit, actor: Signed):
         return response(
             {
@@ -375,11 +414,11 @@ def router(services: Services, secure: bool) -> APIRouter:
             }
         )
 
-    @api.post("/approvals")
+    @api.post("/approvals", response_model=dict[str, str], openapi_extra=CHANGE)
     def approve(data: ApprovalInput, actor: Signed):
         return response({"phase": services.approval.execute(actor, data.command(), services.today())})
 
-    @api.post("/exports")
+    @api.post("/exports", response_model=list[view.DraftStatus], openapi_extra=CHANGE)
     def export(data: Export, actor: Signed):
         return response(
             services.exchange.export(
@@ -393,15 +432,15 @@ def router(services: Services, secure: bool) -> APIRouter:
             )
         )
 
-    @api.get("/exports")
+    @api.get("/exports", response_model=list[view.DraftStatus])
     def status(request_id: Key, actor: Signed):
         return response(services.exchange.status(actor, request_id))
 
-    @api.post("/file-receipts")
+    @api.post("/file-receipts", response_model=view.ReceiptStatus, openapi_extra=CHANGE)
     def record(data: FileReceipt, actor: Signed):
         return response(services.exchange.confirm_file(actor, Receipt(data.key, data.number)))
 
-    @api.get("/orders.xlsx")
+    @api.get("/orders.xlsx", response_class=Response, responses=WORKBOOK)
     def download(
         request_id: Key, revision: int, scenario: Key, actor: Signed, supplier: Short | None = None
     ):
@@ -414,31 +453,40 @@ def router(services: Services, secure: bool) -> APIRouter:
             headers={"Content-Disposition": "attachment; filename=order.xlsx"},
         )
 
-    @api.post("/settings/connectors/{login}")
+    @api.post(
+        "/settings/connectors/{login}",
+        status_code=201,
+        response_model=dict[str, str],
+        openapi_extra=CHANGE,
+    )
     def issue(login: Key, actor: Signed):
         return response({"token": services.exchange.token(actor, login)}, 201)
 
-    bearer = HTTPBearer()
+    bearer = HTTPBearer(auto_error=False)
 
-    def connector(credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]) -> Actor:
+    def connector(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> Actor:
+        if not credentials:
+            raise Failure("Требуется ключ коннектора", 401)
         return services.exchange.authenticate(credentials.credentials)
 
     Bridge = Annotated[Actor, Depends(connector)]
 
-    @api.get("/connector/drafts")
+    @api.get("/connector/drafts", response_model=list[view.Outbound])
     def pending(actor: Bridge):
         return response(services.exchange.pending(actor))
 
-    @api.get("/connector/orders/{key}")
+    @api.get("/connector/orders/{key}", response_model=view.Order)
     def external_order(key: Key, actor: Bridge):
         return response(services.settlement.order(actor, key))
 
-    @api.post("/connector/acceptances")
+    @api.post("/connector/acceptances", response_model=view.Recorded, openapi_extra=CHANGE)
     def external_arrival(data: AcceptanceInput, actor: Bridge):
         services.settlement.record(actor, data.command(), services.today(), True)
         return response({"key": data.key, "version": data.previous + 1})
 
-    @api.post("/connector/receipts")
+    @api.post("/connector/receipts", response_model=view.ReceiptStatus, openapi_extra=CHANGE)
     def confirm(data: Acknowledgement, actor: Bridge):
         return response(
             services.exchange.confirm(actor, Receipt(data.key, data.number, data.posted), data.error)

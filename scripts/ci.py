@@ -14,6 +14,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from scripts.bootstrap import storage
+from scripts.contracts import coverage
 from scripts.lab import generate
 
 
@@ -73,6 +74,7 @@ def environment(work: Path, compose: list[str]) -> dict[str, str]:
         **{k: v for k, v in settings.items() if k.startswith(("AWS_", "S3_"))},
         "APP_ENV": "test",
         "TEST_DSN": app,
+        "TEST_HTTP_AUDIT": str(work / "observed"),
         "TEST_ADMIN_DSN": admin,
         "PYTEST_ADDOPTS": f'--tb=short --junitxml="{work / "results.xml"}"',
     }
@@ -84,6 +86,7 @@ def tests(work: Path, env: dict[str, str]):
     if not cases or any(case.find("skipped") is not None for case in cases):
         raise RuntimeError("Требуется полный прогон без пропусков")
     subprocess.run([sys.executable, "-m", "scripts.e2e"], check=True, env=env)
+    print("Маршрутов с успешным ответом по схеме", coverage(work / "observed"))
 
 
 def verify():

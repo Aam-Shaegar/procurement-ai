@@ -14,11 +14,12 @@ from procurement.domain.types import Actor, Organization, Role, Warehouse
 from procurement.service.imports import ImportWorker
 from procurement.service.matching import SizeIndex
 from scripts.code import active_code
+from tests.wire import Wire
 
 
 def test_http_flow(db, imports):
     services = assemble(db, imports.objects, RemoteRanker("", ""), Fernet.generate_key().decode())
-    app = build(db, imports.objects, services, False)
+    app = Wire(build(db, imports.objects, services, False))
     password = uuid4().hex
     org = uuid4().hex
     owner = Actor(
@@ -73,7 +74,19 @@ def test_http_flow(db, imports):
                 file = response.json()
                 return file, {k: file["preview"][0][k] for k in ("sheet", "header", "mapping")}
 
+            assert (await buyer.get("/live")).json()["status"] == "ok"
+            assert (await lead.get("/v1/settings")).status_code == 403
+            warehouse = {"id": "south", "name": "Юг", "division": "Цех"}
+            assert (
+                await buyer.put(
+                    "/v1/settings", json={"quota": 500, "separate": True, "warehouse": warehouse}
+                )
+            ).status_code == 204
+            settings = (await buyer.get("/v1/settings")).json()
+            assert warehouse in settings["warehouses"] and settings["organization"]["quota"] == 500
             file, layout = await upload("demand.csv")
+            assert (await lead.get("/v1/files/" + file["id"])).status_code == 403
+            assert (await buyer.get("/v1/files/" + file["id"])).json() == file
             day = str(date.today() + timedelta(days=14))
             request = {
                 "id": "17",
@@ -108,8 +121,14 @@ def test_http_flow(db, imports):
                 },
             )
             assert queued.status_code == 202, queued.text
+            address = queued.json()["report"]
+            assert (await buyer.post(address + "/cancel")).status_code == 204
+            assert (await buyer.get(address)).json()["state"] == "cancelled"
+            assert (await buyer.post(address + "/retry")).status_code == 204
             assert worker.run(org)
             assert (await buyer.get(queued.json()["report"])).json()["state"] == "done"
+            template = await buyer.get("/v1/templates", params={"supplier": "А"})
+            assert template.json()["mapping"] == layout["mapping"]
             version["revision"] = 2
             result = await buyer.get("/v1/requests/17/matrix?revision=2&scope=review")
             assert result.status_code == 200, result.text
@@ -155,5 +174,15 @@ def test_http_flow(db, imports):
             )
             assert (await lead.delete("/v1/sessions")).status_code == 204
             assert (await lead.get("/v1/me")).status_code == 401
+            credentials = await buyer.post(
+                "/v1/settings/members/lead/credentials", json={"password": uuid4().hex}
+            )
+            assert credentials.status_code == 201 and credentials.json()["totp_seed"] != second
+            updated = await buyer.put(
+                "/v1/settings/members", json={"login": "lead", "limit": 0, "roles": ["analyst"]}
+            )
+            assert updated.status_code == 204
+            people = (await buyer.get("/v1/settings")).json()["members"]
+            assert next(item["roles"] for item in people if item["login"] == "lead") == ["analyst"]
 
     asyncio.run(run())
