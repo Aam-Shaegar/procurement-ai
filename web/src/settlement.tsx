@@ -12,6 +12,7 @@ import {
   type Allocation,
 } from "./api";
 import { Loading, Modal } from "./common";
+import { Pilot } from "./pilot";
 import { PeriodReport } from "./report";
 
 type Actual = {
@@ -441,22 +442,39 @@ function amounts(data: Analytics, field: "missing" | "excess") {
   return values.length ? values.join(" · ") : qty(data[field]) + " шт.";
 }
 
-export function Analytics() {
-  const [period, show] = useState(false);
+export function Analytics({ canCompare }: { canCompare: boolean }) {
+  const [mode, show] = useState<"all" | "period" | "pilot">("all");
   return (
     <>
       <div className="between wrap">
         <h1>Итоги закупок</h1>
         <div className="report-switch" role="group" aria-label="Отчёт">
-          <button aria-pressed={!period} onClick={() => show(false)}>
+          <button aria-pressed={mode === "all"} onClick={() => show("all")}>
             Всё время
           </button>
-          <button aria-pressed={period} onClick={() => show(true)}>
+          <button
+            aria-pressed={mode === "period"}
+            onClick={() => show("period")}
+          >
             За период
           </button>
+          {canCompare && (
+            <button
+              aria-pressed={mode === "pilot"}
+              onClick={() => show("pilot")}
+            >
+              Пилот
+            </button>
+          )}
         </div>
       </div>
-      {period ? <PeriodReport /> : <AllTime />}
+      {mode === "pilot" && canCompare ? (
+        <Pilot />
+      ) : mode === "period" ? (
+        <PeriodReport />
+      ) : (
+        <AllTime />
+      )}
     </>
   );
 }

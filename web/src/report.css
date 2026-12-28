@@ -171,3 +171,183 @@
     align-items: stretch;
   }
 }
+
+.pilot-input,
+.pilot-overview {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pilot-overview {
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+}
+.pilot .muted {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.pilot .historical-notice {
+  margin-bottom: 0;
+}
+.pilot h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pilot h3 svg {
+  color: var(--accent);
+}
+.pilot ol {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  counter-reset: steps;
+}
+.pilot li {
+  counter-increment: steps;
+  padding-inline-start: 42px;
+  color: #546962;
+  position: relative;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.pilot li::before {
+  content: counter(steps);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--accent);
+  background: #e4f4ed;
+  border-radius: 50%;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 29px;
+  height: 29px;
+}
+.pilot li b {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+  margin-block-end: 3px;
+}
+.pilot .drop {
+  flex: 1;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.pilot-bar {
+  margin-top: 16px;
+  font-size: 13px;
+}
+.pilot-bar > div:last-child {
+  height: 9px;
+  border-radius: 6px;
+  margin-top: 7px;
+  background: #eff3f2;
+}
+.pilot-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: #8ca9ba;
+}
+.pilot-bar:last-child i {
+  background: var(--accent);
+}
+.pilot-delta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #526560;
+}
+.pilot-delta strong {
+  color: var(--accent);
+  font-size: clamp(23px, 2.4vw, 36px);
+  letter-spacing: -0.7px;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.pilot-delta svg {
+  width: 0.8em;
+  height: 0.8em;
+  vertical-align: middle;
+}
+.pilot-delta.adverse strong {
+  color: #96391d;
+}
+.pilot-table {
+  overflow: hidden;
+}
+.pilot-table table {
+  table-layout: fixed;
+}
+.pilot-table td,
+.pilot-table th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+.pilot-table td:not(:first-child),
+.pilot-table th:not(:first-child) {
+  text-align: right;
+  width: 26%;
+}
+.pilot-table td:last-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+.pilot-table tr:last-child td {
+  border-bottom: 0;
+}
+@media (max-width: 860px) {
+  .pilot-input {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pilot-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pilot-overview section:first-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 560px) {
+  .report-switch {
+    max-width: 100%;
+  }
+  .report-switch button {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .pilot-table th,
+  .pilot-table td {
+    padding: 10px 8px;
+    font-size: 12px;
+  }
+  .pilot-table td:not(:first-child),
+  .pilot-table th:not(:first-child) {
+    width: 27%;
+  }
+  .pilot-overview .panel {
+    padding: 14px;
+  }
+  .pilot .actions button {
+    padding-inline: 10px;
+  }
+  .pilot .drop {
+    padding: 20px 14px;
+  }
+}
+@media (max-width: 355px) {
+  .pilot-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-switch button {
+    padding-inline: 7px;
+  }
+}

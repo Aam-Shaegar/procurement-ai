@@ -50,6 +50,7 @@ class OrderInfo:
 
 
 class Spreadsheet(Protocol):
+    def measurements(self, scope: str, day: date, lines: int, lists: int) -> bytes: ...
     def comparison(self, info: OrderInfo, data: Study) -> bytes: ...
     def template(
         self, definition: Category | None, demand: bool, request: Revision | None
@@ -123,7 +124,9 @@ class Exchange:
             raise Failure("Лимит обмена исчерпан", 429)
         return member
 
-    def comparison(self, actor: Actor, request_id: str, revision: int, scenario: str) -> bytes:
+    def comparison(
+        self, actor: Actor, request_id: str, revision: int, scenario: str, *, measurements: bool = False
+    ) -> bytes:
         actor.require(Role.MANAGER, Role.BUYER, privileged=True)
         with self.database.transaction(actor.org) as store:
             store.check_actor(actor)
@@ -134,12 +137,18 @@ class Exchange:
             policy, result = store.scenario(request_id, revision, scenario)
             inputs = store.study_inputs(request_id, revision, scenario, list(current.batches.values()))
             data = study(request, scenario, policy, result, **inputs)
+            if measurements and (data.missing or any(p["errors"] for p in data.prices)):
+                raise Failure("Для замеров нужны все прайсы без ошибок импорта", 409)
             info = OrderInfo(request, **store.workbook_info(request_id))
             store.event(
                 actor.user,
-                "pilot_report",
+                "pilot_measurements" if measurements else "pilot_report",
                 request_id,
                 {"scenario": scenario, "revision": revision, "scope": data.scope},
+            )
+        if measurements:
+            return self.spreadsheet.measurements(
+                data.scope, request.pilot_date, len(request.lines), len(data.prices)
             )
         return self.spreadsheet.comparison(info, data)
 

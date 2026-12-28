@@ -13,6 +13,7 @@ from pydantic_core import to_jsonable_python
 from procurement.domain.catalog import Assortment, Category
 from procurement.domain.company import Preferences, Supplier
 from procurement.domain.imports import ImportCommand, Layout, Terms
+from procurement.domain.pilot import PilotReport
 from procurement.domain.reporting import PeriodReport
 from procurement.domain.settlement import Acceptance, Arrival
 from procurement.domain.types import Actor, Failure, Money, Policy, Receipt, Revision, Role, Warehouse
@@ -23,6 +24,7 @@ from procurement.service.enrollment import CompanyInput, Enrollment
 from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
 from procurement.service.operations import Operations
+from procurement.service.pilot import MAX_FILE, Pilot
 from procurement.service.ports import Approve
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import Review, ReviewService
@@ -335,12 +337,21 @@ class Services:
     exchange: Exchange
     operations: Operations
     settlement: Settlement
+    pilot: Pilot
     workbook: Callable[[PeriodReport], bytes]
     today: Callable[[], date]
 
 
 def response(data, code: int = 200) -> JSONResponse:
     return JSONResponse(to_jsonable_python(data), status_code=code)
+
+
+def workbook(data: bytes, name: str) -> Response:
+    return Response(
+        data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={name}.xlsx"},
+    )
 
 
 def cabinet_id(token: str) -> str:
@@ -470,12 +481,28 @@ def router(services: Services, secure: bool) -> APIRouter:
     @api.get("/analytics/period.xlsx", response_class=Response, responses=WORKBOOK)
     def period_xlsx(actor: Signed, start: date | None = None, end: date | None = None):
         report = services.settlement.period(actor, services.today(), start, end)
-        name = f"procurement-{report.start}-{report.end}.xlsx"
-        return Response(
-            services.workbook(report),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename={name}"},
+        return workbook(services.workbook(report), f"procurement-{report.start}-{report.end}")
+
+    @api.get("/analytics/pilot.xlsx", response_class=Response, responses=WORKBOOK)
+    def pilot_template(actor: Signed):
+        return workbook(services.pilot.template(actor), "measurements")
+
+    @api.post("/analytics/pilot", response_model=PilotReport, openapi_extra=CHANGE)
+    def pilot(actor: Signed, file: UploadFile):
+        return response(
+            services.pilot.evaluate(
+                actor, file.filename or "", file.file.read(MAX_FILE + 1), services.today()
+            )
         )
+
+    @api.post(
+        "/analytics/pilot.xlsx", response_class=Response, responses=WORKBOOK, openapi_extra=CHANGE
+    )
+    def pilot_export(actor: Signed, file: UploadFile):
+        data = services.pilot.export(
+            actor, file.filename or "", file.file.read(MAX_FILE + 1), services.today()
+        )
+        return workbook(data, "pilot")
 
     @api.get("/acceptances", response_model=view.SettlementView)
     def report_arrivals(actor: Signed, request_id: Key):
@@ -584,11 +611,14 @@ def router(services: Services, secure: bool) -> APIRouter:
         request_id: Key, revision: Annotated[int, Query(gt=0)], scenario: Key, actor: Signed
     ):
         data = services.exchange.comparison(actor, request_id, revision, scenario)
-        return Response(
-            data,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": "attachment; filename=comparison.xlsx"},
-        )
+        return workbook(data, "comparison")
+
+    @api.get("/requests/{request_id}/measurements.xlsx", response_class=Response, responses=WORKBOOK)
+    def measurements(
+        request_id: Key, revision: Annotated[int, Query(gt=0)], scenario: Key, actor: Signed
+    ):
+        data = services.exchange.comparison(actor, request_id, revision, scenario, measurements=True)
+        return workbook(data, "measurements")
 
     @api.patch("/requests", response_model=dict[str, int], openapi_extra=CHANGE)
     def quantity(data: Quantity, actor: Signed):
@@ -640,12 +670,7 @@ def router(services: Services, secure: bool) -> APIRouter:
         revision: Annotated[int | None, Query(gt=0)] = None,
     ):
         payload = services.exchange.template(actor, category, demand, request_id, revision)
-        name = "demand" if demand else "price"
-        return Response(
-            payload,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename={name}.xlsx"},
-        )
+        return workbook(payload, "demand" if demand else "price")
 
     @api.post("/imports", status_code=202, response_model=view.Ticket, openapi_extra=CHANGE)
     def submit_import(data: NewImport, actor: Signed):
@@ -736,11 +761,7 @@ def router(services: Services, secure: bool) -> APIRouter:
         payload = services.exchange.download(
             actor, request_id, revision, scenario, services.today(), supplier or ""
         )
-        return Response(
-            payload,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": "attachment; filename=order.xlsx"},
-        )
+        return workbook(payload, "order")
 
     @api.post(
         "/settings/connectors/{login}",

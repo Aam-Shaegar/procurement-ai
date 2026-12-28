@@ -800,7 +800,9 @@ function Dashboard({
             ) : (
               !error && <Loading />
             ))}
-          {page === "analytics" && <Analytics />}
+          {page === "analytics" && (
+            <Analytics canCompare={has(user, "owner", "manager")} />
+          )}
           {page === "billing" && <Billing />}
           {page === "security" && <Security user={user} reload={reload} />}
           {page === "settings" && <Admin profile={user} reload={reload} />}

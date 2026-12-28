@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from io import BytesIO
 
@@ -5,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from procurement.adapters.pilot import template as pilot_template
 from procurement.adapters.study import comparison
 from procurement.domain.catalog import CatalogSpec, Category
 from procurement.domain.study import Study
@@ -29,6 +31,9 @@ def title_row(sheet, headers: list[str]):
 
 
 class WorkbookExport:
+    def measurements(self, scope: str, day: date, lines: int, lists: int) -> bytes:
+        return pilot_template(scope, day, lines, lists)
+
     def comparison(self, info: OrderInfo, data: Study) -> bytes:
         return comparison(info, data)
 

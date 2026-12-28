@@ -321,7 +321,7 @@ export function Scenarios({
   const can =
     !historical && has(user, "buyer") && work.request.phase === "ready";
   const report = historical && has(user, "buyer", "manager");
-  function download(result: Result) {
+  function download(result: Result, measurements = false) {
     const query = new URLSearchParams({
       revision: String(result.revision),
       scenario: result.id,
@@ -330,20 +330,26 @@ export function Scenarios({
     return (
       <button
         disabled={ctx.busy}
-        aria-label={"Скачать разбор · " + scenarioName(result)}
+        aria-label={
+          (measurements ? "Бланк замеров · " : "Скачать разбор · ") +
+          scenarioName(result)
+        }
         onClick={() =>
           ctx.run(() =>
             saveWorkbook(
               "/requests/" +
                 encodeURIComponent(id) +
-                "/comparison.xlsx?" +
+                (measurements ? "/measurements.xlsx?" : "/comparison.xlsx?") +
                 query,
-              "Разбор-" + id + "-" + result.id,
-            ),
+              (measurements ? "Замеры-" : "Разбор-") + id + "-" + result.id,
+            ).catch((error) => {
+              show(undefined);
+              throw error;
+            }),
           )
         }
       >
-        <Download /> Отчёт
+        <Download /> {measurements ? "Бланк замеров" : "Отчёт"}
       </button>
     );
   }
@@ -483,9 +489,12 @@ export function Scenarios({
           <div className="modalbody stack">
             <State name={detail.body.status} />
             <Details result={detail} measure={unit(work.request)} />
-            {report &&
-              detail.revision === work.request.number &&
-              download(detail)}
+            {report && detail.revision === work.request.number && (
+              <div className="actions wrap">
+                {download(detail)}
+                {download(detail, true)}
+              </div>
+            )}
             {can &&
               allowed(detail) &&
               detail.revision === work.request.number && (

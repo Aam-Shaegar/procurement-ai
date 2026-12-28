@@ -409,6 +409,7 @@ test("Самостоятельное подключение новой комп�
 test("Собственная категория от настройки до приёмки без 1С", async ({
   browser,
 }) => {
+  test.setTimeout(110000);
   const path = process.env.E2E_CATALOG_INVITE;
   if (!path) throw new Error("Запустите scripts.e2e");
   const buyer = await browser.newPage({
@@ -695,6 +696,12 @@ test("Собственная категория от настройки до п�
   ).toHaveCount(0);
   await expect(buyer.locator(".toast")).toHaveCount(0);
   await capture(buyer, "study");
+  await buyer.getByRole("button", { name: /^Минимум стоимости/ }).click();
+  const prepared = buyer.waitForEvent("download");
+  await dialog.getByRole("button", { name: /Бланк замеров/ }).click();
+  expect((await prepared).suggestedFilename()).toContain("Замеры-W-02");
+  expect(await (await prepared).failure()).toBeNull();
+  await buyer.keyboard.press("Escape");
   await lead.goto("/#/queue");
   await lead.getByRole("button", { name: /Разбор · / }).click();
   await expect(
@@ -702,6 +709,53 @@ test("Собственная категория от настройки до п�
   ).toBeVisible();
   await capture(lead, "study-mobile");
   for (const page of [buyer, lead]) {
+    await page.goto("/#/analytics");
+    await page.getByRole("button", { name: "Пилот", exact: true }).click();
+    const blank = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Бланк замеров", exact: true })
+      .click();
+    expect(await (await blank).failure()).toBeNull();
+    await capture(page, page === buyer ? "pilot-wide" : "pilot-mobile");
+    const input = page.getByLabel("Файл замеров");
+    const submit = page.getByRole("button", { name: "Сравнить", exact: true });
+    await expect(submit).toBeDisabled();
+    const example = readFileSync("../examples/pilot.csv", "utf8");
+    const select = (data: string) =>
+      input.setInputFiles({
+        name: "pilot.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(data),
+      });
+    await select(example.split("\n").slice(0, 2).join("\n"));
+    await submit.click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Отсутствует второй процесс",
+    );
+    await select(example);
+    await submit.click();
+    await expect(
+      page.getByText("Учебный пример. Результат пилота не определён."),
+    ).toBeVisible();
+    await expect(page.getByText("30 %", { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole("table", { name: "Сравнение двух способов работы" })
+        .getByRole("row"),
+    ).toHaveCount(7);
+    const summary = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Скачать итоги" }).click();
+    expect((await summary).suggestedFilename()).toBe("Пример-пилота.xlsx");
+    expect(await (await summary).failure()).toBeNull();
+    await capture(
+      page,
+      page === buyer ? "pilot-result" : "pilot-result-mobile",
+    );
+    await page.getByRole("button", { name: "Начать заново" }).click();
+    await expect(submit).toBeDisabled();
+    await expect(
+      page.getByRole("table", { name: "Сравнение двух способов работы" }),
+    ).toHaveCount(0);
     expect(
       await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
     ).toBeTruthy();

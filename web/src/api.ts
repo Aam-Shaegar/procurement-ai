@@ -328,8 +328,12 @@ export async function request(path: string, init: RequestInit = {}) {
   return response;
 }
 
-export async function saveWorkbook(path: string, name: string) {
-  const response = await request(path);
+export async function saveWorkbook(
+  path: string,
+  name: string,
+  body?: FormData,
+) {
+  const response = await request(path, body ? { method: "POST", body } : {});
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.message || "Выгрузка недоступна. Попробуйте ещё раз.");

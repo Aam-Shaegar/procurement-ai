@@ -135,6 +135,19 @@ def test_historical_purchase_uses_only_original_prices_and_cannot_create_orders(
     assert len(digest) == 64 and all(c.data_type != "f" for sheet in book for row in sheet for c in row)
     other = buyer.get(path, params={**query, "scenario": "other"}).raise_for_status()
     assert load_workbook(BytesIO(other.content)).active["B25"].value == digest
+    blank = "/v1/requests/H1/measurements.xlsx"
+    assert finance.get(blank, params=query).status_code == 403
+    paired = load_workbook(BytesIO(buyer.get(blank, params=query).raise_for_status().content))
+    assert paired.sheetnames == ["Замеры", "Как заполнить"]
+    for row in (2, 3):
+        assert paired.active[f"A{row}"].value is None
+        assert list(paired.active.values)[row - 1][3:7] == (digest, DAY, 1, 3)
+    assert not any(
+        "Мастерская" in str(cell.value) or "M8-40" in str(cell.value) or "10800" == str(cell.value)
+        for sheet in paired
+        for row in sheet
+        for cell in row
+    )
     assert buyer.get(path, params={**query, "revision": 5}).status_code == 409
     decision = {**version, "scenario": "minimum", "comment": "Не отправлять"}
     assert buyer.post("/v1/submissions", json=decision).status_code == 409

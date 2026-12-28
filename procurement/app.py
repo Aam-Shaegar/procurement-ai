@@ -15,6 +15,7 @@ from psycopg_pool import PoolTimeout
 
 from procurement.adapters.auth import Passwords
 from procurement.adapters.files import S3, SheetReader
+from procurement.adapters.pilot import PilotFiles
 from procurement.adapters.ranking import RemoteRanker, relevance, trial_configuration
 from procurement.adapters.results import period_workbook
 from procurement.adapters.solver import IntegerCart
@@ -34,6 +35,7 @@ from procurement.service.enrollment import Enrollment
 from procurement.service.exchange import Exchange
 from procurement.service.imports import Imports
 from procurement.service.operations import Operations
+from procurement.service.pilot import Pilot
 from procurement.service.requests import RequestsService
 from procurement.service.reviews import ReviewService
 from procurement.service.settlement import Settlement
@@ -43,18 +45,20 @@ from procurement.transport.api import Services, router
 def assemble(database, objects, ranker, secret: str, trial: Trial | None = None) -> Services:
     zone = ZoneInfo(os.getenv("APP_ZONE", "Europe/Moscow"))
     passwords = Passwords(secret)
+    reader = SheetReader()
     return Services(
         Access(database, passwords),
         Enrollment(database, passwords),
         Cabinet(database),
         RequestsService(database),
-        Imports(database, objects, SheetReader()),
+        Imports(database, objects, reader),
         ReviewService(database, ranker, relevance, trial),
         Calculations(database, CalculateCart(database, IntegerCart())),
         ApproveScenario(database),
         Exchange(database, WorkbookExport()),
         Operations(database),
         Settlement(database),
+        Pilot(database, PilotFiles(reader)),
         period_workbook,
         lambda: datetime.now(zone).date(),
     )
