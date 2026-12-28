@@ -66,7 +66,11 @@ def recovery_keys(org: str, login: str, zone: str) -> dict:
 def load_keys(path: Path) -> dict:
     private(path)
     keys = json.loads(path.read_text())
-    if not isinstance(keys, dict) or set(keys) != {"org", "login", "zone", "mfa", "archive"}:
+    if (
+        not isinstance(keys, dict)
+        or set(keys) != {"org", "login", "zone", "mfa", "archive"}
+        or not all(isinstance(value, str) for value in keys.values())
+    ):
         raise ValueError("Проверьте файл ключей восстановления")
     recovery_keys(keys["org"], keys["login"], keys["zone"])
     if keys["mfa"] == keys["archive"] or any(
@@ -246,6 +250,7 @@ def credentials(folder: Path, keys: dict, restore: bool) -> dict:
         "release": RELEASE,
         "storage_images": BASE_IMAGES,
         "phase": "restoring" if restore else "new",
+        "profiled": True,
     }
 
 

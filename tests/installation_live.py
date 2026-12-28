@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from scripts.code import active_code
-from scripts.install_config import ROOT
+from scripts.install_config import ROOT, recovery_keys
 from scripts.install_engine import Installation
 
 
@@ -38,6 +38,10 @@ def client(path: Path):
 
 def install(folder: Path, *args, fail=False):
     package = Path(os.environ.get("TEST_KIT", ROOT)).resolve()
+    if args[0] in ("init", "restore"):
+        key = "TEST_INSTALL_NETWORK" if args[0] == "init" else "TEST_RESTORE_NETWORK"
+        if block := os.environ.get(key):
+            args = (*args, "--network", block)
     proc = subprocess.run(
         [
             os.environ.get("TEST_INSTALL_PYTHON", sys.executable),
@@ -149,6 +153,24 @@ def test_lifecycle(tmp_path):
             install(source, "backup", archive)
             install(source, "verify", archive)
             install(source, "backup", archive, fail=True)
+            damaged = tmp_path / "wrong-keys.json"
+            original = json.loads((source / "keyring.json").read_text())
+            alternative = recovery_keys(org, "director", "Europe/Moscow")
+            for field in ("mfa", "archive"):
+                damaged.write_text(json.dumps({**original, field: alternative[field]}))
+                damaged.chmod(0o600)
+                install(
+                    copy,
+                    "restore",
+                    archive,
+                    "--keyring",
+                    damaged,
+                    "--local-images",
+                    "--port",
+                    available(),
+                    fail=True,
+                )
+                assert not copy.exists()
             install(
                 source,
                 "restore",
@@ -174,9 +196,20 @@ def test_lifecycle(tmp_path):
             install(copy, "resume", "--ticket", "sample-123", "--records", marker, fail=True)
             assert fixture(copy, org).state["phase"] == "quarantine"
             marker.write_text("[]")
+            install(copy, "resume", "--ticket", "sample-other", "--records", marker, fail=True)
+            assert fixture(copy, org).state["phase"] == "quarantine"
             counter = int(time.time()) // 30
             install(copy, "resume", "--ticket", "sample-123", "--records", marker)
             install(copy, "check")
+            with marker.open("rb") as stream:
+                fixture(copy, org).task(
+                    "resume",
+                    "resume",
+                    "--org=" + org,
+                    "--ticket=sample-123",
+                    stdin=stream,
+                    capture=True,
+                )
             recovered = json.loads(install(copy, "monitor"))
             assert recovered["company"] == "active" and recovered["scope"] != active["scope"]
             assert recovered["metrics"]["object_bytes"] == active["metrics"]["object_bytes"]
@@ -253,6 +286,41 @@ def test_lifecycle(tmp_path):
             install(source, "reopen", "--ticket", "sample-open")
             assert owner.get("/v1/me").status_code == 401
             assert json.loads(install(source, "monitor"))["company"] == "active"
+    finally:
+        for folder in (copy, source):
+            if (folder / "instance.json").is_file():
+                fixture(folder, org).compose("down", "--volumes")
+
+
+def test_restore_before_activation(tmp_path):
+    org = "pending" + uuid4().hex[:12]
+    source, copy = tmp_path / "source", tmp_path / "copy"
+    archive = tmp_path / "archive"
+    records = tmp_path / "records.json"
+    records.write_text("[]")
+    try:
+        install(source, "init", "--org", org, "--local-images", "--port", available())
+        old = re.search(org + r"[.][A-Za-z0-9_-]{43}", install(source, "invite"))[0]
+        install(source, "backup", archive)
+        install(source, "stop")
+        install(
+            copy,
+            "restore",
+            archive,
+            "--keyring",
+            source / "keyring.json",
+            "--local-images",
+            "--port",
+            available(),
+        )
+        assert fixture(copy, org).state["phase"] == "quarantine"
+        install(copy, "resume", "--records", records, "--ticket", "pending-001")
+        assert json.loads(install(copy, "monitor"))["company"] == "pending"
+        with client(copy) as owner:
+            assert owner.post("/v1/enrollments/prepare", json=dict(code=old)).status_code == 403
+            new = re.search(org + r"[.][A-Za-z0-9_-]{43}", install(copy, "invite"))[0]
+            assert new != old
+            assert owner.post("/v1/enrollments/prepare", json=dict(code=new)).is_success
     finally:
         for folder in (copy, source):
             if (folder / "instance.json").is_file():

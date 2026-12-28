@@ -23,7 +23,7 @@ from scripts.install_config import (
 )
 from scripts.install_engine import Installation, certificates, prepare_images
 from scripts.install_observe import probe, report
-from scripts.install_recovery import archive, resume
+from scripts.install_recovery import archive, preflight, resume
 from scripts.install_transfer import deliver, reopen, suspend
 from scripts.install_upkeep import renew, upgrade
 from scripts.portability import inspect_export
@@ -37,6 +37,8 @@ def create(path, args, keys, restore=False):
     if args.ca and address["local"]:
         raise ValueError("Укажите сертификат и домен для собственной цепочки доверия")
     images = prepare_images(args.local_images)
+    if restore:
+        preflight(images["maintenance"], path, location(args.folder), keys)
     pairs = certificates(images)
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
@@ -202,7 +204,6 @@ def run(args):
         elif args.action in ("backup", "verify"):
             archive(app, args.action, args.folder)
         elif args.action == "restore":
-            archive(app, "verify", args.folder)
             app.provision(empty=True)
             archive(app, "restore", args.folder)
         elif args.action == "resume":

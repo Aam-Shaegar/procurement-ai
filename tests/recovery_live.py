@@ -13,6 +13,7 @@ from psycopg.conninfo import make_conninfo
 from procurement.adapters.files import S3
 from scripts.archive import Archive
 from scripts.recovery import reconcile, restore
+from scripts.resume import release
 
 
 @contextmanager
@@ -71,6 +72,9 @@ def drill(tmp_path, imports, external: dict):
                 assert reconcile(conn, org, records[:-1]).get("missing_external") == 1
                 conflict = [dict(row, posted=not row["posted"]) for row in records]
                 assert reconcile(conn, org, conflict) == {"conflict": len(records)}
+                for bad in (None, {}, "", [None], [""]):
+                    with pytest.raises(ValueError, match="массив"):
+                        reconcile(conn, org, bad)
                 result["comparison"] += len(records)
             assert (
                 conn.execute("SELECT count(*) FROM usage_entries").fetchone()[0]
@@ -78,6 +82,23 @@ def drill(tmp_path, imports, external: dict):
             )
         with pytest.raises(ValueError, match="занят"):
             restore(archive, target, objects, confirmation)
+        for org, records in external.items():
+            with psycopg.connect(target) as conn:
+                assert release(conn, org, "resume-101", records) == "active"
+            with psycopg.connect(target) as conn:
+                assert release(conn, org, "resume-101", records) == "repeated"
+                for ticket, bad in (("other", records), ("resume-101", records[:-1])):
+                    with pytest.raises(ValueError, match="реестр"):
+                        release(conn, org, ticket, bad)
+                assert (
+                    conn.execute(
+                        "SELECT count(*) FROM events WHERE org=%s AND kind='resumed' AND details->>'ticket'='resume-101'",
+                        (org,),
+                    ).fetchone()[0]
+                    == 1
+                )
+                with pytest.raises(ValueError):
+                    release(conn, "missing-company", "resume-101", [])
         print("Пробное восстановление", json.dumps(result, sort_keys=True))
     return result
 

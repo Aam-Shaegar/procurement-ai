@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 
 import pytest
@@ -5,6 +6,22 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from scripts.archive import Archive, fingerprint, validate_file
 from scripts.recovery import isolation
+
+
+def test_profiled_backup_validates_configuration_and_accepts_prior_format(tmp_path):
+    key = Fernet.generate_key()
+    store = Archive(tmp_path, key, "b" * 64)
+    manifest = {"format": 1, "objects": [], "parts": [store.put("db-0", b"sample")]}
+    store.put("manifest", json.dumps(manifest).encode())
+    assert store.inspect() == manifest
+    with pytest.raises(ValueError):
+        Archive(tmp_path, key, "not-an-id")
+    manifest["profile"] = "b" * 64
+    (tmp_path / "manifest").write_bytes(Fernet(key).encrypt(json.dumps(manifest).encode()))
+    assert store.inspect() == manifest
+    for wrong in ("", "c" * 64):
+        with pytest.raises(ValueError, match="Комплект восстановления"):
+            Archive(tmp_path, key, wrong).inspect()
 
 
 def test_sealed_backup(tmp_path):

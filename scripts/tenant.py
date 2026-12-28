@@ -17,7 +17,7 @@ from scripts.recovery import reconcile
 
 
 @contextmanager
-def tenant(dsn: str, org: str, *, require_suspended=False, read_only=False):
+def tenant(dsn: str, org: str, *, require_suspended=False, read_only=False, allow_unregistered=False):
     if not re.fullmatch(r"[\w-]{1,64}", org):
         raise ValueError("Неверный код организации")
     with psycopg.connect(database_url(dsn)) as conn:
@@ -31,9 +31,11 @@ def tenant(dsn: str, org: str, *, require_suspended=False, read_only=False):
             raise ValueError("Нужны служебная роль и проверенная версия схемы")
         lookup = "SELECT enabled FROM organizations WHERE org=%s"
         row = conn.execute(lookup if read_only else lookup + " FOR UPDATE", (org,)).fetchone()
-        if not row:
+        if not row and not (
+            allow_unregistered and conn.info.dbname.endswith("_restore") and not require_suspended
+        ):
             raise ValueError("Организация не найдена")
-        if require_suspended and row[0]:
+        if require_suspended and row and row[0]:
             raise ValueError("Сначала приостановите организацию")
         yield conn
 
@@ -64,7 +66,7 @@ def dataset(conn, org: str, path: Path | None):
     for name in ORDER:
         if name in SKIP:
             continue
-        table = sql.Identifier(name)
+        table: sql.Composable = sql.Identifier(name)
         if name == "members":
             fields = sql.SQL(",").join(sql.Identifier(field) for field in MEMBER_FIELDS)
             table = sql.SQL("(SELECT {} FROM members)").format(fields)

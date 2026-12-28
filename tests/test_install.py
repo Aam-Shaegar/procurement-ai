@@ -2,12 +2,14 @@ import ast
 import json
 import ssl
 import stat
+import subprocess
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 import yaml
 
-from scripts import install_engine, install_upkeep
+from scripts import install, install_engine, install_recovery, install_upkeep
 from scripts.install_config import (
     BASE_IMAGES,
     COMPONENTS,
@@ -24,7 +26,7 @@ from scripts.install_config import (
     verify_tls,
 )
 from scripts.install_engine import Installation, pin_images
-from scripts.install_recovery import archive, resume
+from scripts.install_recovery import archive, installed_profile, preflight, profile, resume
 from scripts.installation_tls import identity
 from scripts.start import ALLOWED
 
@@ -234,3 +236,80 @@ def test_failed_backup_restarts_current_services_without_applying_update(tmp_pat
     assert app.state["phase"] == "ready"
     assert [call.args[0] for call in app.compose.call_args_list] == ["stop", "start"]
     assert not (tmp_path / "instance.json").exists()
+
+
+def test_restore_profile_matches_live_settings_even_after_keyring_moved(tmp_path):
+    keys = recovery_keys("factory", "owner", "UTC")
+    state = credentials(tmp_path, keys, False)
+    app = Installation(tmp_path, {**state, "images": images()})
+    assert installed_profile(app) == profile(keys)
+    assert profile(dict(reversed(keys.items()))) == profile(keys)
+    for field in ("mfa", "archive", "org", "login", "zone"):
+        assert profile({**keys, field: "another"}) != profile(keys)
+    changed = recovery_keys("factory", "owner", "UTC")
+    ring = tmp_path / "keyring.json"
+    ring.rename(tmp_path / "moved")
+    assert installed_profile(app) == profile(keys)
+    ring.write_text(json.dumps(changed))
+    ring.chmod(0o400)
+    with pytest.raises(ValueError, match="не совпадают"):
+        installed_profile(app)
+
+
+def test_restore_preflight_keeps_secrets_out_of_arguments_and_target_free(tmp_path, monkeypatch):
+    source = tmp_path / "snapshot"
+    home = tmp_path / "copy"
+    source.mkdir(mode=0o700)
+    keys = recovery_keys("factory", "owner", "UTC")
+    args = SimpleNamespace(
+        folder=source,
+        listen="127.0.0.1",
+        port=18769,
+        domain=None,
+        cert=None,
+        key=None,
+        network=None,
+        ca=None,
+        local_images=True,
+    )
+    docker = Mock(side_effect=subprocess.CalledProcessError(1, ["docker"]))
+    monkeypatch.setattr(install_recovery, "docker", docker)
+    monkeypatch.setattr(install, "prepare_images", lambda local: images())
+    with pytest.raises(ValueError, match="каталогом data"):
+        preflight("image", home, source, keys)
+    with pytest.raises(ValueError, match="Разделите"):
+        preflight("image", source / "inside", source, keys)
+    assert not docker.called
+    (source / "data").mkdir()
+    with pytest.raises(subprocess.CalledProcessError):
+        install.create(home, args, keys, restore=True)
+    assert not home.exists() and docker.call_count == 1
+    command = docker.call_args
+    assert "--network=none" in command.args and "--read-only" in command.args
+    assert str(source) + ":/snapshot:ro" in command.args
+    assert all(v not in str(command.args) for v in (keys["mfa"], keys["archive"], keys["org"]))
+    assert json.loads(command.kwargs["data"]) == {"key": keys["archive"], "profile": profile(keys)}
+    docker.side_effect = None
+    docker.return_value = b'{"profiled":true,"snapshot":"test"}'
+    preflight("image", home, source, keys)
+    assert not home.exists()
+
+
+def test_interrupted_resume_can_be_repeated_only_with_same_ticket(tmp_path):
+    app = instance(tmp_path, "quarantine")
+    app.state["org"] = "factory"
+    app.start_services = Mock()
+    app.start = Mock()
+    app.check = Mock()
+    app.task = Mock(side_effect=[RuntimeError("interrupted"), None])
+    records = tmp_path / "records.json"
+    records.write_text("[]")
+    with pytest.raises(RuntimeError):
+        resume(app, records, "ticket-123")
+    assert json.loads((tmp_path / "instance.json").read_text())["phase"] == "quarantine"
+    with pytest.raises(ValueError, match="прежним"):
+        resume(app, records, "wrong")
+    assert not app.start.called and app.task.call_count == 1
+    resume(app, records, "ticket-123")
+    assert app.check.called and app.start.called
+    assert app.state["phase"] == "ready" and app.state["operation"] is None

@@ -21,7 +21,7 @@ def upgrade(app: Installation, backup: Path, local: bool):
         raise ValueError("Изменения версий хранилищ требуют отдельной процедуры переноса")
     if backup.exists():
         raise ValueError("Выберите новую папку для копии перед обновлением")
-    candidate = Installation(app.path, {**app.state, "images": images})
+    candidate = Installation(app.path, {**app.state, "images": images, "profiled": True})
     candidate.check()
     app.stop_app()
     try:
@@ -32,7 +32,9 @@ def upgrade(app: Installation, backup: Path, local: bool):
     operation_keys(app.path, app.state["db"])
     for name in ("company.yaml", "files.conf"):
         save(app.path, name, (ROOT / "deploy" / name).read_text())
-    app.record(phase="updating", release=RELEASE, images=images, storage_images=BASE_IMAGES)
+    app.record(
+        phase="updating", release=RELEASE, images=images, storage_images=BASE_IMAGES, profiled=True
+    )
     app.start()
     app.check()
 

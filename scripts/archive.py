@@ -123,9 +123,12 @@ def validate_file(item: dict, data: bytes):
 
 
 class Archive:
-    def __init__(self, path: Path, key: bytes):
+    def __init__(self, path: Path, key: bytes, profile: str = ""):
+        if profile and not re.fullmatch(r"[a-f0-9]{64}", profile):
+            raise ValueError("Проверьте идентификатор комплекта восстановления")
         self.path = path
         self.cipher = Fernet(key)
+        self.profile = profile
 
     def put(self, name: str, data: bytes) -> str:
         with (self.path / name).open("xb") as handle:
@@ -158,6 +161,8 @@ class Archive:
 
     def inspect(self):
         manifest = json.loads(self.read("manifest"))
+        if "profile" in manifest and (not self.profile or manifest["profile"] != self.profile):
+            raise ValueError("Комплект восстановления не соответствует снимку")
         for _ in self.stream(manifest):
             pass
         for _ in self.files(manifest):
@@ -169,14 +174,15 @@ class Archive:
         with pg_environment(dsn) as (db, env), psycopg.connect(dsn) as conn:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             conn.execute("SET LOCAL row_security=off")
-            point, stamp = conn.execute(
-                "SELECT pg_export_snapshot(),transaction_timestamp()"
-            ).fetchone()
+            reference = conn.execute("SELECT pg_export_snapshot(),transaction_timestamp()").fetchone()
+            if not reference:
+                raise ValueError("Не удалось получить общую точку копирования")
+            point, stamp = reference
             rows = snapshot(conn)
             if not rows.get("migrations") or not rows.get("receipts"):
                 raise ValueError("Нужна база Procurement AI")
             items = sources(conn)
-            parts = []
+            parts: list[str] = []
             command = [
                 "pg_dump",
                 "--no-password",
@@ -208,5 +214,7 @@ class Archive:
             "objects": items,
             "tables": rows,
         }
+        if self.profile:
+            manifest["profile"] = self.profile
         self.put("manifest", json.dumps(manifest, sort_keys=True).encode())
         return self.inspect()

@@ -7,6 +7,7 @@ from pathlib import Path
 from procurement.adapters.files import S3
 from procurement.runtime import endpoint
 from scripts.portability import inspect_export, validate_ticket
+from scripts.recovery import compare_records
 from scripts.tenant import access, export, tenant
 
 
@@ -36,6 +37,9 @@ def switch(conn, org: str, enabled: bool, ticket: str, records: list[dict] | Non
             (org,),
         ).fetchone()
         if last == (kind, ticket):
+            if enabled and conn.info.dbname.endswith("_restore"):
+                if records is None or set(compare_records(conn, org, records)) - {"matched"}:
+                    raise ValueError("Повтор открытия требует совпадающего реестра подтверждений")
             return kind
         raise ValueError("Состояние изменено другой операцией. Проверьте журнал")
     if not enabled:

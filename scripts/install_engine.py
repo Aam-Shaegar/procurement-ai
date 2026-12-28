@@ -231,6 +231,12 @@ class Installation:
             print("Повторите прерванную команду с прежним номером обращения", config["operation"])
         if config["phase"] == "suspended":
             print("Доступ приостановлен. Доступны команды export и reopen")
+        if config["phase"] == "restoring":
+            print("Восстановление не завершено. Сохраните цель в изоляции и используйте новую папку")
+        if config["phase"] == "quarantine":
+            print("Копия в изоляции. Сверьте заказы и выполните resume")
+            if config.get("operation"):
+                print("Для повтора используйте прежний номер обращения", config["operation"])
 
     def probe_site(self) -> tuple[int, bool, int]:
         state = self.state
@@ -242,7 +248,11 @@ class Installation:
             socket.create_connection((address, state["port"]), timeout=2) as conn,
             context.wrap_socket(conn, server_hostname=host) as stream,
         ):
-            expiration = ssl.cert_time_to_seconds(stream.getpeercert()["notAfter"])
+            certificate = stream.getpeercert()
+            deadline = certificate.get("notAfter") if certificate else None
+            if not isinstance(deadline, str):
+                raise ssl.SSLError("Не удалось определить срок действия сертификата кабинета")
+            expiration = ssl.cert_time_to_seconds(deadline)
             days = int((expiration - time.time()) / 86400)
             stream.settimeout(5)
             stream.sendall(
