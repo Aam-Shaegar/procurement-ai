@@ -16,7 +16,7 @@ dependencies = [
   "boto3>=1.42,<2",
   "numpy>=2.3,<3",
   "scipy>=1.17,<2",
-  "cryptography>=46,<50",
+  "cryptography>=50,<51",
 ]
 
 [dependency-groups]

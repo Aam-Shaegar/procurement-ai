@@ -1,6 +1,7 @@
 RUFF ?= .venv/bin/ruff
+UV ?= uv
 
-.PHONY: check web e2e
+.PHONY: check web e2e audit
 check:
 	.venv/bin/python -m compileall -q procurement scripts tests
 	$(RUFF) format --check .
@@ -17,3 +18,7 @@ web:
 
 e2e: web
 	.venv/bin/python -m scripts.e2e
+
+audit:
+	$(UV) audit --locked
+	npm audit --prefix web --ignore-scripts
