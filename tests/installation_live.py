@@ -36,10 +36,10 @@ def client(path: Path):
     )
 
 
-def install(folder: Path, *args, fail=False):
+def install(folder: Path, *args, fail=False, answers=None):
     package = Path(os.environ.get("TEST_KIT", ROOT)).resolve()
-    if args[0] in ("init", "restore"):
-        key = "TEST_INSTALL_NETWORK" if args[0] == "init" else "TEST_RESTORE_NETWORK"
+    if args[0] in ("init", "setup", "restore"):
+        key = "TEST_RESTORE_NETWORK" if args[0] == "restore" else "TEST_INSTALL_NETWORK"
         if block := os.environ.get(key):
             args = (*args, "--network", block)
     proc = subprocess.run(
@@ -52,6 +52,7 @@ def install(folder: Path, *args, fail=False):
             *args,
         ],
         cwd=package,
+        input=answers.encode() if answers else None,
         capture_output=True,
         timeout=420,
     )
@@ -299,7 +300,9 @@ def test_restore_before_activation(tmp_path):
     records = tmp_path / "records.json"
     records.write_text("[]")
     try:
-        install(source, "init", "--org", org, "--local-images", "--port", available())
+        setup = install(source, "setup", "--local-images", answers=f"{org}\n\n\n\n{available()}\nда\n")
+        assert "Кабинет проверен" in setup and "Ввести приглашение" in setup
+        assert not re.search(org + r"[.][A-Za-z0-9_-]{43}", setup)
         old = re.search(org + r"[.][A-Za-z0-9_-]{43}", install(source, "invite"))[0]
         install(source, "backup", archive)
         install(source, "stop")

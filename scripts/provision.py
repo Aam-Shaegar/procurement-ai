@@ -86,14 +86,16 @@ def provision(empty: bool, existing: bool) -> None:
         if (
             not re.fullmatch(r"pa_[a-f0-9]{16}(_restore)?", conn.info.dbname)
             or conn.info.host != "/var/run/postgresql"
-            or conn.execute("SHOW listen_addresses").fetchone()[0]
+            or conn.execute("SHOW listen_addresses").fetchone() != ("",)
             or conn.execute(
                 "SELECT 1 FROM pg_hba_file_rules WHERE type='local' AND auth_method <> 'scram-sha-256' OR error IS NOT NULL"
             ).fetchone()
         ):
             raise ValueError("Проверьте изоляцию и настройки входа PostgreSQL")
         conn.execute("SELECT pg_advisory_xact_lock(792501)")
-        if existing and not conn.execute("SELECT to_regclass('public.migrations')").fetchone()[0]:
+        if existing and conn.execute(
+            "SELECT to_regclass('public.migrations') IS NOT NULL"
+        ).fetchone() != (True,):
             raise ValueError("Отсутствует ожидаемая база. Восстановите согласованную копию")
         login_role(conn, "procurement_app", os.environ["APP_PASSWORD"], existing)
         login_role(conn, "procurement_monitor", os.environ["MONITOR_PASSWORD"], False)

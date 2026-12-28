@@ -8,6 +8,7 @@ import ssl
 import subprocess
 import time
 from pathlib import Path
+from typing import IO
 
 from scripts.install_config import BASE_IMAGES, COMPONENTS, RELEASE, ROOT, save
 
@@ -36,10 +37,14 @@ def image_id(tag: str) -> str:
 
 
 def file_hash(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        for part in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(part)
+        return stream_hash(stream)
+
+
+def stream_hash(stream: IO[bytes]) -> str:
+    digest = hashlib.sha256()
+    while part := stream.read(1024 * 1024):
+        digest.update(part)
     return digest.hexdigest()
 
 

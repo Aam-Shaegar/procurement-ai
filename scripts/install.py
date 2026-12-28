@@ -24,6 +24,7 @@ from scripts.install_config import (
 from scripts.install_engine import Installation, certificates, prepare_images
 from scripts.install_observe import probe, report
 from scripts.install_recovery import archive, preflight, resume
+from scripts.install_setup import instructions, wizard
 from scripts.install_transfer import deliver, reopen, suspend
 from scripts.install_upkeep import renew, upgrade
 from scripts.portability import inspect_export
@@ -65,11 +66,15 @@ def server_options(parser, renewing=False):
     parser.add_argument("--key", type=Path)
     parser.add_argument("--ca", type=Path)
     if not renewing:
-        parser.add_argument(
-            "--network",
-            help="Свободный частный диапазон IPv4 /24 по согласованию с администратором сети",
-        )
-        image_option(parser)
+        initial_options(parser)
+
+
+def initial_options(parser):
+    parser.add_argument(
+        "--network",
+        help="Свободный частный диапазон IPv4 /24 по согласованию с администратором сети",
+    )
+    image_option(parser)
 
 
 def image_option(parser):
@@ -98,6 +103,7 @@ def arguments():
         help="Закрытая папка настроек и ключей этой установки",
     )
     commands = parser.add_subparsers(dest="action", required=True)
+    initial_options(commands.add_parser("setup", help="Пошаговая настройка новой компании"))
     init = commands.add_parser("init", help="Подготовить новую компанию и запустить кабинет")
     server_options(init)
     init.add_argument("--org", required=True)
@@ -166,7 +172,17 @@ def run(args):
         print(json.dumps(inspect_export(location(args.folder), args.sha256)))
         return
     path = location(args.home)
-    if args.action == "init":
+    if args.action == "setup":
+        try:
+            selected = wizard(path, args)
+        except (EOFError, KeyboardInterrupt):
+            print("Установка отменена. Данные не создавались.")
+            return
+        if not selected:
+            return
+        args, keys = selected
+        create(path, args, keys)
+    elif args.action == "init":
         create(path, args, recovery_keys(args.org, args.login, args.zone))
     elif args.action == "restore":
         private(location(args.folder))
@@ -179,8 +195,11 @@ def run(args):
     with (path / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         app = Installation(path, json.loads((path / "instance.json").read_text()))
-        if args.action in ("init", "start"):
+        if args.action in ("init", "start", "setup"):
             app.start()
+            if args.action == "setup":
+                app.check()
+                instructions(path, app.state["local"])
         elif args.action == "stop":
             app.compose("stop")
         elif args.action == "check":

@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -10,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from scripts.guard import inspect_file
 from scripts.install_config import BASE_IMAGES, COMPONENTS, RELEASE, ROOT, location
-from scripts.install_engine import content_tag, docker, file_hash, image_id, pin_images
+from scripts.install_engine import content_tag, docker, file_hash, image_id, pin_images, stream_hash
 
 
 def git(*args):
@@ -65,8 +64,8 @@ def archive_images(path: Path, images: dict, platform: str):
                 handle = bundle.extractfile(name)
                 if not handle:
                     raise ValueError("Отсутствует слой Docker")
-                if name.startswith("blobs/sha256/"):
-                    if hashlib.file_digest(handle, "sha256").hexdigest() != name.split("/")[-1]:
+                with handle:
+                    if name.startswith("blobs/sha256/") and stream_hash(handle) != name.split("/")[-1]:
                         raise ValueError("Контрольная сумма слоя не совпадает")
                 checked.add(name)
 

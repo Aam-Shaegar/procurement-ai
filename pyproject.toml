@@ -28,6 +28,7 @@ dev = [
     "pytest-cov>=7,<8",
     "httpx2>=2,<3",
     "jsonschema>=4.25,<5",
+    "types-pyyaml>=6,<7",
 ]
 inference = ["fastapi>=0.121,<1","uvicorn>=0.38,<1","numpy>=2.3,<3"]
 training = ["numpy>=2.3,<3", "scipy>=1.17,<2"]

@@ -52,9 +52,7 @@ def subscribe(
             if old != expected:
                 raise Failure("Основание уже использовано с другими условиями", 409)
             return
-        contract = conn.execute(
-            "SELECT max(effective) latest FROM contracts WHERE org=%s", (org,)
-        ).fetchone()
+        contract = store.one("SELECT max(effective) latest FROM contracts WHERE org=%s", (org,))
         if contract["latest"] is not None and (setup > 0 or effective <= contract["latest"]):
             raise Failure("Последующий тариф вводится позже и без платы за подключение", 409)
         used = store.one(
