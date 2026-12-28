@@ -4,6 +4,7 @@ import sys
 import time
 from decimal import Decimal
 from http.cookiejar import CookieJar
+from pathlib import Path
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -22,6 +23,9 @@ def run():
 
     with agent.open(base + "/", timeout=10) as html:
         assert b'id="root"' in html.read()
+    with agent.open(base + "/mark.svg", timeout=10) as icon:
+        assert icon.headers.get_content_type() == "image/svg+xml"
+        assert icon.read() == (Path(__file__).resolve().parents[1] / "web/public/mark.svg").read_bytes()
     notices = request("/third-party.json")
     assert {item["name"] for item in notices} >= {
         "@fontsource-variable/inter",

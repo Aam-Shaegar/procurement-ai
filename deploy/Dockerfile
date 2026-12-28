@@ -68,7 +68,8 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no
 COPY web/ ./
 RUN npm run build
 FROM nginx:1.30.0-alpine@sha256:0272e4604ed93c1792f03695a033a6e8546840f86e0de20a884bb17d2c924883 AS web
-COPY --from=web_deps /app/dist/ /srv/cabinet/
+COPY --from=web_deps --chmod=u=rwX,go=rX /app/dist/ /srv/cabinet/
 COPY --chmod=u=rwX,go=rX deploy/nginx.conf /etc/nginx/nginx.conf
 USER nginx
+RUN set -eu; for file in /srv/cabinet/* /srv/cabinet/assets/*; do test -r "$file"; done
 ENTRYPOINT ["nginx","-g","daemon off;"]
